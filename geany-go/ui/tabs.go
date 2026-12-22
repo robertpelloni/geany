@@ -14,13 +14,27 @@ const (
 type TabManager interface {
 	SetOrientation(orientation TabOrientation) error
 	GetOrientation() TabOrientation
+	SetMultiLine(enable bool)
+	IsMultiLine() bool
 	AddTab(title string) int
 	RemoveTab(index int) error
+
+	// Close-multiple operations (Notepad++ File > Close Multiple parity).
+	// CloseOthers keeps only index ("Close All BUT This"); CloseToLeft
+	// drops 0..index-1; CloseToRight drops index+1... Each returns the
+	// closed titles in tab order so callers can feed recent-files history.
+	// Out-of-range indexes error without mutating anything.
+	TabTitles() []string
+	CloseAll() []string
+	CloseOthers(index int) ([]string, error)
+	CloseToLeft(index int) ([]string, error)
+	CloseToRight(index int) ([]string, error)
 }
 
 // DefaultTabManager is a stub implementation of the TabManager interface.
 type DefaultTabManager struct {
 	orientation TabOrientation
+	multiLine   bool
 	tabs        []string
 }
 
@@ -29,6 +43,17 @@ func NewDefaultTabManager() *DefaultTabManager {
 		orientation: Horizontal,
 		tabs:        make([]string, 0),
 	}
+}
+
+// SetMultiLine records the Notepad++ multi-line tab layout request so every
+// frontend adapter can read back one shared value.
+func (m *DefaultTabManager) SetMultiLine(enable bool) {
+	m.multiLine = enable
+	fmt.Printf("[TabManager] Setting multi-line tabs to %v\n", enable)
+}
+
+func (m *DefaultTabManager) IsMultiLine() bool {
+	return m.multiLine
 }
 
 func (m *DefaultTabManager) SetOrientation(o TabOrientation) error {

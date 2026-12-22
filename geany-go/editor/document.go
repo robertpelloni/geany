@@ -36,9 +36,13 @@ type Document struct {
 	Encoding  string // e.g., "UTF-8"
 	HasBOM    bool
     Backend   Backend
+	Bookmarks *BookmarkManager
+	Hidden    *HiddenLineManager
+	Hex       *HexView
 }
 
-// NewDocument initializes a new Document instance.
+// NewDocument initializes a new Document instance with fresh bookmark and
+// hidden-line state so every opened buffer starts with readable defaults.
 func NewDocument(id int, path string, backend Backend) *Document {
 	return &Document{
 		ID:       id,
@@ -48,6 +52,8 @@ func NewDocument(id int, path string, backend Backend) *Document {
 		ReadOnly: false,
 		Encoding: "UTF-8", // Default
         Backend: backend,
+		Bookmarks: NewBookmarkManager(),
+		Hidden:    NewHiddenLineManager(),
 	}
 }
 

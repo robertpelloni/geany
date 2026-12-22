@@ -2,6 +2,7 @@ package editor
 
 import (
 	"fmt"
+	"sort"
 	"sync"
 )
 
@@ -124,4 +125,17 @@ func (e *Editor) DocumentCount() int {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	return len(e.documents)
+}
+
+// Documents returns a snapshot of all open documents in ID order so
+// callers (session capture, UI lists) iterate without holding the lock.
+func (e *Editor) Documents() []*Document {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	out := make([]*Document, 0, len(e.documents))
+	for _, doc := range e.documents {
+		out = append(out, doc)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
 }

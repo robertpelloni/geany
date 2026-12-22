@@ -3,7 +3,8 @@ package editor
 import (
 	"fmt"
 	"os"
-	"unicode/utf8"
+
+	"github.com/geany/geany-go/engine"
 )
 
 // Open reads the file from disk into memory.
@@ -30,20 +31,20 @@ func (d *Document) Open() error {
 		return fmt.Errorf("failed to read file: %v", err)
 	}
 
-	// Basic BOM detection (UTF-8)
-	if len(content) >= 3 && content[0] == 0xEF && content[1] == 0xBB && content[2] == 0xBF {
-		d.HasBOM = true
-		content = content[3:] // Strip BOM for internal buffer
-	}
+	// Detect the full BOM set (UTF-8/16/32) through the shared engine
+	// sniffer so non-UTF-8 buffers report their real codec and BOM
+	// instead of falling back to "Unknown" without one.
+	enc, hasBOM, _ := engine.DetectEncoding(content)
+	d.Encoding = enc
+	d.HasBOM = hasBOM
 
-	// Verify valid UTF-8 (Geany defaults to UTF-8 internal representation)
-	if !utf8.Valid(content) {
-		// In a complete implementation, this is where we would invoke the `uchardet`
-		// C library or a Go equivalent to detect ISO-8859-1, Windows-1252, etc.
-		// For now, we fallback to marking it as raw bytes or failing gracefully.
-		d.Encoding = "Unknown"
-	} else {
-		d.Encoding = "UTF-8"
+	// Pipe the decoded text into the backend buffer when one is
+	// attached. Nil backends keep the previous behavior (detection
+	// only), which is how the native widget-owned flow and existing
+	// backend-less callers already operate.
+	if d.Backend != nil {
+		text, _ := engine.DecodeToUTF8(content)
+		d.Backend.SetText(text)
 	}
 
 	// We are intentionally NOT storing `content` directly on the struct right now
@@ -64,10 +65,12 @@ func (d *Document) Save(content []byte) error {
 		return fmt.Errorf("cannot save document with no filename")
 	}
 
-	// Re-apply BOM if the document originally had one
-	if d.HasBOM && d.Encoding == "UTF-8" {
-		bom := []byte{0xEF, 0xBB, 0xBF}
-		content = append(bom, content...)
+	// Re-apply the BOM of the document's detected encoding, if any.
+	// Unknown or BOM-less documents write raw bytes, as before.
+	if d.HasBOM {
+		if mark := bomForEncoding(d.Encoding); mark != nil {
+			content = append(mark, content...)
+		}
 	}
 
 	// Write to disk (0644 default perms)
@@ -78,4 +81,24 @@ func (d *Document) Save(content []byte) error {
 
 	d.Changed = false
 	return nil
+}
+
+// bomForEncoding returns the leading mark for a detected codec name, or
+// nil when the codec carries no BOM. Each call builds a fresh slice so
+// appends by the caller never share backing arrays.
+func bomForEncoding(encoding string) []byte {
+	switch encoding {
+	case "UTF-8":
+		return []byte{0xEF, 0xBB, 0xBF}
+	case "UTF-16 LE":
+		return []byte{0xFF, 0xFE}
+	case "UTF-16 BE":
+		return []byte{0xFE, 0xFF}
+	case "UTF-32 LE":
+		return []byte{0xFF, 0xFE, 0x00, 0x00}
+	case "UTF-32 BE":
+		return []byte{0x00, 0x00, 0xFE, 0xFF}
+	default:
+		return nil
+	}
 }

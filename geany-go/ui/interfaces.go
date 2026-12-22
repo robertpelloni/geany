@@ -36,7 +36,19 @@ type EditorWidget interface {
 
 	// Parity Features (Notepad++)
 	EnableMultiLineTabs(enable bool)
+	IsMultiLineTabsEnabled() bool
 	ShowDocumentMap(show bool)
+	IsDocumentMapVisible() bool
+	SetWordWrap(enable bool)
+	IsWordWrapEnabled() bool
+	ShowWhitespace(show bool)
+	IsWhitespaceVisible() bool
+	ShowEndOfLine(show bool)
+	IsEndOfLineVisible() bool
+	ShowIndentGuideline(show bool)
+	IsIndentGuidelineVisible() bool
+	ShowLineNumbers(show bool)
+	IsLineNumbersVisible() bool
 }
 
 // MenuBar and Toolbar represent core navigational elements.

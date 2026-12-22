@@ -74,9 +74,12 @@ func (m *Manager) Load(filename string) (*Config, error) {
 	}
 
 	m.activeProject = &Config{
-		Name:         name,
-		FileName:     filename,
-		BasePath:     filepath.Dir(filename),
+		Name:     name,
+		FileName: filename,
+		// Normalize to forward slashes so BasePath is identical on every
+		// OS; filepath.Dir returns backslashes on Windows, which broke
+		// TestProjectLoad and would fork every downstream path join.
+		BasePath:     filepath.ToSlash(filepath.Dir(filename)),
 		FilePatterns: []string{"*.*"},
 		BuildSteps:   make(map[string]BuildCommand),
 	}

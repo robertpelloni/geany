@@ -12,6 +12,7 @@ import (
 	"github.com/geany/geany-go/search"
 	"github.com/geany/geany-go/symbols"
 	"github.com/geany/geany-go/templates"
+	"github.com/geany/geany-go/version"
 
 	// Import UI modules. In a standalone build, one of these would be selected
 	// to bootstrap the native windowing system.
@@ -42,7 +43,7 @@ func main() {
 
 	prefs := &templates.Preferences{
 		Developer: "Geany User",
-		Version:   "2.2.0-ultra",
+		Version:   version.AppVersion,
 	}
 	templateEng := templates.NewEngine(prefs)
 

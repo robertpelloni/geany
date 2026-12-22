@@ -70,6 +70,54 @@ func TestPluginManager(t *testing.T) {
 	}
 }
 
+func TestPluginManagerUnregister(t *testing.T) {
+	mgr := NewManager()
+	mock := &MockPlugin{}
+
+	if err := mgr.Register(mock); err != nil {
+		t.Fatalf("Failed to register: %v", err)
+	}
+	if mgr.IsActive("Mock") {
+		t.Fatalf("Fresh plugin should report inactive")
+	}
+	if mgr.IsActive("Ghost") {
+		t.Fatalf("Unknown plugin should report inactive")
+	}
+	if err := mgr.Enable("Mock"); err != nil {
+		t.Fatalf("Failed to enable: %v", err)
+	}
+	if !mgr.IsActive("Mock") {
+		t.Fatalf("Enabled plugin should report active")
+	}
+	// Unregistering an active plugin cleans up first.
+	if err := mgr.Unregister("Mock"); err != nil {
+		t.Fatalf("Failed to unregister: %v", err)
+	}
+	if !mock.cleanupCalled {
+		t.Error("Cleanup() was not called on Unregister of active plugin")
+	}
+	if mgr.IsActive("Mock") {
+		t.Fatalf("Unregistered plugin should report inactive")
+	}
+	if err := mgr.Enable("Mock"); err == nil {
+		t.Error("Expected error enabling unregistered plugin, got nil")
+	}
+	if err := mgr.Unregister("Mock"); err == nil {
+		t.Error("Expected error unregistering unknown plugin, got nil")
+	}
+	// Names free up for reinstall, and inactive removal skips Cleanup.
+	reinstall := &MockPlugin{}
+	if err := mgr.Register(reinstall); err != nil {
+		t.Fatalf("Name should free up after unregister: %v", err)
+	}
+	if err := mgr.Unregister("Mock"); err != nil {
+		t.Fatalf("Failed to unregister inactive plugin: %v", err)
+	}
+	if reinstall.cleanupCalled {
+		t.Error("Cleanup() should not run for inactive plugin")
+	}
+}
+
 func TestPluginManagerErrors(t *testing.T) {
 	mgr := NewManager()
 	errPlugin := &ErrorPlugin{}

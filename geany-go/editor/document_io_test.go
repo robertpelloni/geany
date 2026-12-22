@@ -84,3 +84,67 @@ func TestDocumentIOErrors(t *testing.T) {
 		t.Errorf("Expected error saving read-only document")
 	}
 }
+
+func TestDocumentIOCodecUnification(t *testing.T) {
+	tempDir := t.TempDir()
+
+	// UTF-16 LE buffers report their real codec and BOM instead of
+	// falling back to "Unknown" without one.
+	u16Path := filepath.Join(tempDir, "utf16.txt")
+	os.WriteFile(u16Path, []byte{0xFF, 0xFE, 'A', 0x00}, 0644)
+	doc := NewDocument(10, u16Path, nil)
+	if err := doc.Open(); err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	if doc.Encoding != "UTF-16 LE" || !doc.HasBOM {
+		t.Errorf("Expected UTF-16 LE with BOM, got %q bom=%v", doc.Encoding, doc.HasBOM)
+	}
+
+	// Save re-applies the detected encoding's BOM.
+	doc.Save([]byte{'X', 0x00})
+	disk, _ := os.ReadFile(u16Path)
+	if len(disk) != 4 || disk[0] != 0xFF || disk[1] != 0xFE {
+		t.Errorf("UTF-16 LE BOM was not re-applied, got %v", disk)
+	}
+
+	// Unknown encodings with a stray BOM flag write raw bytes.
+	rawPath := filepath.Join(tempDir, "raw.bin")
+	raw := NewDocument(11, rawPath, nil)
+	raw.Encoding = "Unknown"
+	raw.HasBOM = true
+	if err := raw.Save([]byte{'Y'}); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+	disk, _ = os.ReadFile(rawPath)
+	if len(disk) != 1 || disk[0] != 'Y' {
+		t.Errorf("Unknown encoding must write raw bytes, got %v", disk)
+	}
+}
+
+func TestDocumentOpenPipesToBackend(t *testing.T) {
+	tempDir := t.TempDir()
+
+	// Decoded text lands in an attached backend on open.
+	u16Path := filepath.Join(tempDir, "utf16.txt")
+	os.WriteFile(u16Path, []byte{0xFF, 0xFE, 'h', 0x00, 'i', 0x00}, 0644)
+	backend := &stubBackend{}
+	doc := NewDocument(20, u16Path, backend)
+	if err := doc.Open(); err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	if got := backend.GetText(); got != "hi" {
+		t.Errorf("Backend must hold decoded text, got %q", got)
+	}
+	if doc.Encoding != "UTF-16 LE" || !doc.HasBOM {
+		t.Errorf("Codec must record alongside the pipe, got %q bom=%v", doc.Encoding, doc.HasBOM)
+	}
+
+	// Nil backends keep detection-only behavior with no panic.
+	bare := NewDocument(21, u16Path, nil)
+	if err := bare.Open(); err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	if bare.Encoding != "UTF-16 LE" {
+		t.Errorf("Detection must still run without a backend, got %q", bare.Encoding)
+	}
+}

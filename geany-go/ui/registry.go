@@ -3,6 +3,9 @@ package ui
 import (
 	"fmt"
 	"sync"
+
+	"github.com/geany/geany-go/editor"
+	"github.com/geany/geany-go/keybindings"
 )
 
 // FrontendType distinguishes the native UI toolkits.
@@ -20,6 +23,9 @@ type Registry struct {
 	mu        sync.RWMutex
 	frontends map[FrontendType]Application
 	active    FrontendType
+	theme     *editor.ThemeManager
+	dashboard *Dashboard
+	keybindings *keybindings.Manager
 }
 
 // NewRegistry initializes an empty frontend adapter registry.
@@ -37,6 +43,12 @@ func (r *Registry) Register(fType FrontendType, app Application) {
 	if r.active == "" {
 		r.active = fType
 	}
+	// Late-registered frontends join the shared theme, dashboard, and
+	// keybindings immediately so a toolkit attached after configuration
+	// still renders the same state and answers the same shortcuts.
+	r.pushThemeLocked(app)
+	r.pushDashboardLocked(app)
+	r.pushKeybindingsLocked(app)
 }
 
 // SetActive selects the primary active frontend toolkit.

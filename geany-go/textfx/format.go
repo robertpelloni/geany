@@ -3,6 +3,7 @@ package textfx
 import (
 	"encoding/base64"
 	"strings"
+	"time"
 )
 
 // TrimTrailingWhitespace removes trailing whitespace from every line in the text.
@@ -68,4 +69,11 @@ func DecodeBase64(text string) (string, error) {
 		return "", err
 	}
 	return string(bytes), nil
+}
+
+// DateTimeStamp formats a timestamp for the Edit > Date Time insertion:
+// a sortable fixed-width "YYYY-MM-DD HH:MM:SS" stamp with exactly one
+// space, so word counts stay deterministic around insertions.
+func DateTimeStamp(now time.Time) string {
+	return now.Format("2006-01-02 15:04:05")
 }

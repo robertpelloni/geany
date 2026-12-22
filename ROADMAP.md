@@ -40,3 +40,11 @@ This document outlines the major, long-term structural plans for the project.
 - [x] Implement TextFX2 string formatting algorithms in Rust.
 - [x] Implement Vertical Tabs state manager in Rust.
 - [ ] Port heavier Regex and text manipulation logic to safe Rust.
+
+## Portfolio Tiers (2026-12-21 loop)
+- **Tier 1 (Core / High-Urgency):** `geany-go` engine/editor/config/search/symbols/parser, `geany-go/ui` registry + bobgui/bobui/btk adapters, C++ Application/DocumentManager/ScintillaWrapper, Notepad++ parity gaps (Bookmark line ops, Hide Lines, multi-line tabs, minimap, Compare/Hex, Recent-files history + Save a Copy As — implemented-unverified).
+- **Tier 2 (Active Supporting):** Session restore across toolkits, TextFX parity in Go+Rust, Meson/CGO FFI bridge, submodule pinning under `subprojects/` (bobui, btk, bobgui).
+- **Tier 3 (Long-Horizon, keep warm):** LSP-native completion, async large-file I/O, build unification, Folder-as-Workspace tree, Markdown preview.
+- **Scope gate:** New/staging repos are reference-staging only until Robert lifts hold; no build cycles for them.
+- **Note (verified this pass):** `SUBMODULES.md` now mirrors `.gitmodules` (`subprojects/btk|bobgui|bobui`); prior mismatch is resolved. Remaining `variants/geany-bobgui` libffi/proxy-libintl entries are expected.
+- **Claim labels:** Tier-1 parity backends below are reported (implemented-unverified, no live `go test` this pass); the search regex WholeWord fix and `project` BasePath fix stay verified from prior passing runs noted in HANDOFF/CHANGELOG.

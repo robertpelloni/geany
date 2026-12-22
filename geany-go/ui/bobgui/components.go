@@ -61,6 +61,18 @@ func (tw *TabWidget) SetMultiLine(enable bool) {
 	tw.multiLine = enable
 }
 
+func (tw *TabWidget) IsMultiLine() bool {
+	tw.mu.RLock()
+	defer tw.mu.RUnlock()
+	return tw.multiLine
+}
+
+func (tw *TabWidget) GetOrientation() ui.TabOrientation {
+	tw.mu.RLock()
+	defer tw.mu.RUnlock()
+	return tw.orientation
+}
+
 func (tw *TabWidget) Count() int {
 	tw.mu.RLock()
 	defer tw.mu.RUnlock()
@@ -75,6 +87,10 @@ type StatusBar struct {
 	encoding string
 	fileType string
 	message  string
+	words    int
+	chars    int
+	selWords int
+	selChars int
 }
 
 func NewStatusBar() *StatusBar {

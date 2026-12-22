@@ -2,6 +2,8 @@ package plugins
 
 import (
 	"fmt"
+	"sort"
+	"strings"
 	"sync"
 )
 
@@ -12,6 +14,10 @@ type Info struct {
 	Description string
 	Version     string
 	Author      string
+	// Dependencies names plugins that must be enabled before this one.
+	// Empty means the plugin stands alone; the zero value keeps every
+	// existing Metadata constructor valid.
+	Dependencies []string
 }
 
 // Plugin is the primary interface that any Go extension must implement.
@@ -100,6 +106,36 @@ func (m *Manager) Disable(name string) error {
 	return nil
 }
 
+// IsActive reports whether the named plugin is currently enabled.
+// Unknown names report false.
+func (m *Manager) IsActive(name string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.active[name]
+}
+
+// Unregister removes a plugin entirely, running Cleanup first when the
+// plugin is active so uninstall and update flows never leak resources.
+// Unknown names report an error.
+func (m *Manager) Unregister(name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	p, exists := m.plugins[name]
+	if !exists {
+		return fmt.Errorf("plugin %s not found", name)
+	}
+
+	if m.active[name] {
+		p.Cleanup()
+		m.active[name] = false
+	}
+
+	delete(m.plugins, name)
+	delete(m.active, name)
+	return nil
+}
+
 // GetActive returns a list of all currently enabled plugin metadata.
 func (m *Manager) GetActive() []Info {
 	m.mu.RLock()
@@ -125,4 +161,78 @@ func (m *Manager) DisableAll() {
 			m.active[name] = false
 		}
 	}
+}
+
+// ResolveOrder returns registered plugin names in dependency order:
+// every plugin appears after all of its Dependencies. Ties break
+// alphabetically so repeated runs compare equal. Unknown dependencies
+// and dependency cycles (including self-dependencies) are errors.
+// Registration order never matters because resolution reads the full
+// registry, not insertion sequence.
+func (m *Manager) ResolveOrder() ([]string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	deps := make(map[string][]string, len(m.plugins))
+	for name, p := range m.plugins {
+		var ds []string
+		for _, d := range p.Metadata().Dependencies {
+			if _, ok := m.plugins[d]; !ok {
+				return nil, fmt.Errorf("plugin %s depends on unknown plugin %s", name, d)
+			}
+			ds = append(ds, d)
+		}
+		deps[name] = ds
+	}
+
+	var order []string
+	emitted := make(map[string]bool, len(deps))
+	for len(order) < len(deps) {
+		var next string
+		for name, ds := range deps {
+			if emitted[name] {
+				continue
+			}
+			ready := true
+			for _, d := range ds {
+				if !emitted[d] {
+					ready = false
+					break
+				}
+			}
+			if ready && (next == "" || name < next) {
+				next = name
+			}
+		}
+		if next == "" {
+			var stuck []string
+			for name := range deps {
+				if !emitted[name] {
+					stuck = append(stuck, name)
+				}
+			}
+			sort.Strings(stuck)
+			return nil, fmt.Errorf("plugin dependency cycle involving: %s", strings.Join(stuck, ", "))
+		}
+		order = append(order, next)
+		emitted[next] = true
+	}
+	return order, nil
+}
+
+// EnableAll enables every registered plugin in dependency order,
+// skipping ones already active. The first Init failure aborts the pass
+// with a wrapped error; plugins enabled before the failure stay active
+// so the caller can inspect or tear down a known state.
+func (m *Manager) EnableAll() error {
+	order, err := m.ResolveOrder()
+	if err != nil {
+		return err
+	}
+	for _, name := range order {
+		if err := m.Enable(name); err != nil {
+			return fmt.Errorf("failed to enable plugin %s: %w", name, err)
+		}
+	}
+	return nil
 }

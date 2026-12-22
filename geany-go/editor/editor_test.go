@@ -100,6 +100,37 @@ func TestEditorLifecycle(t *testing.T) {
 	}
 }
 
+func TestEditorDocumentsSnapshot(t *testing.T) {
+	ed := NewEditor()
+	if got := ed.Documents(); len(got) != 0 {
+		t.Fatalf("empty editor should snapshot no documents, got %d", len(got))
+	}
+	tempDir := t.TempDir()
+	pathB := filepath.Join(tempDir, "b.txt")
+	pathA := filepath.Join(tempDir, "a.txt")
+	os.WriteFile(pathB, []byte("b"), 0644)
+	os.WriteFile(pathA, []byte("a"), 0644)
+
+	docB, err := ed.OpenDocument(pathB)
+	if err != nil {
+		t.Fatalf("Failed to open b: %v", err)
+	}
+	docA, err := ed.OpenDocument(pathA)
+	if err != nil {
+		t.Fatalf("Failed to open a: %v", err)
+	}
+	got := ed.Documents()
+	if len(got) != 2 || got[0].ID != docB.ID || got[1].ID != docA.ID {
+		t.Fatalf("snapshot should list both docs in ID order, got %+v", got)
+	}
+	// Mutating the snapshot must not disturb the registry.
+	got[0] = nil
+	got = append(got, nil)
+	if ed.DocumentCount() != 2 {
+		t.Fatalf("snapshot mutation leaked into editor, count=%d", ed.DocumentCount())
+	}
+}
+
 func TestEditorErrors(t *testing.T) {
 	ed := NewEditor()
 

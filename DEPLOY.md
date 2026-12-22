@@ -47,3 +47,55 @@ Before building, ensure all UI submodules are pulled and initialized correctly:
 ```bash
 git submodule update --init --recursive
 ```
+
+## Dashboard `[dashboard]` Config Keys
+The single unified dashboard (`geany-go/ui/dashboard.go`) reads one key per
+control from the `[dashboard]` section through `ApplyConfigMetrics`, which
+accepts the same `GetString(section, key, fallback)` shape as
+`config.Manager`. Each key is the control's item ID; the value is
+`enabled` by default. Any of `disabled`, `off`, `0`, or `false`
+(case-insensitive, surrounding whitespace ignored) withholds that control,
+and the dashboard reports it as disabled with the exact key to re-enable.
+
+```ini
+[dashboard]
+# Withhold two secondary Tools controls; everything else stays enabled.
+hex-view=disabled
+plugin-list=off
+# Re-enable with any non-withholding value (or delete the key):
+# hex-view=enabled
+```
+
+## `[shortcuts]` Config Keys
+The Shortcut Mapper backend (`geany-go/keybindings`) persists one key
+per action ID under the `[shortcuts]` section through
+`SaveToConfig`/`LoadFromConfig`, which accept the same
+`SetString`/`GetString` shape as `config.Manager`. Values use the same
+spelling rules as the mapper (`Ctrl+Shift+F` and `shift+ctrl+f` are the
+same shortcut); an empty value unbinds the action. Unknown keys are
+ignored and missing keys keep their current shortcut, so partial files
+never wipe the table.
+
+```ini
+[shortcuts]
+# Rebind Find in Files; unbind Go to Line:
+find-in-files=Ctrl+Alt+F
+goto-line=
+```
+
+Key inventory (action ID → command): `find-next`, `find-prev`,
+`find-dialog`, `replace-dialog`, `find-in-files`, `mark-all`,
+`goto-line`, `save`, `save-copy-as`, `compare-documents`,
+`toggle-bookmark`, `next-bookmark`, `prev-bookmark`, `clear-bookmarks`, `save-all`, `save-as`, `close`,
+`close-all`, `reload`, `replace-all`, `hide-lines`, `show-all-lines`. Delete the section to restore
+shipped defaults via `ResetAll`.
+
+Key inventory (item ID → control): `line-sort`, `line-duplicate`,
+`line-delete`, `blank-trim`, `line-join`, `line-split` (Edit);
+`find-next`, `replace-all`, `mark-all`, `bookmark-marked` (Search);
+`multiline-tabs`, `document-map`, `sync-scroll`, `style-configurator`
+(View); `recent-restore`, `recent-open-all`, `save-copy-as`,
+`session-restore` (Session); `find-in-files`, `compare-diff`, `hex-view`,
+`encoding-detect`, `plugin-list` (Tools); `config-metrics`,
+`reset-theme` (Settings). Unknown keys are ignored; missing keys default
+to `enabled`.

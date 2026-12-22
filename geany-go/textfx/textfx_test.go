@@ -1,6 +1,9 @@
 package textfx
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestSortLines(t *testing.T) {
 	input := "banana\nApple\nCherry"
@@ -71,5 +74,141 @@ func TestDecodeBase64(t *testing.T) {
 	_, err = DecodeBase64("!!!invalid-base64!!!")
 	if err == nil {
 		t.Errorf("Expected error for invalid base64, got nil")
+	}
+}
+
+func TestDuplicateLine(t *testing.T) {
+	input := "a\nb\nc"
+	if res := DuplicateLine(input, 2); res != "a\nb\nb\nc" {
+		t.Errorf("Expected %q, got %q", "a\nb\nb\nc", res)
+	}
+	// Lines clamp into the buffer.
+	if res := DuplicateLine(input, 0); res != "a\na\nb\nc" {
+		t.Errorf("Expected %q, got %q", "a\na\nb\nc", res)
+	}
+	if res := DuplicateLine(input, 9); res != "a\nb\nc\nc" {
+		t.Errorf("Expected %q, got %q", "a\nb\nc\nc", res)
+	}
+}
+
+func TestMoveLineUpDown(t *testing.T) {
+	input := "a\nb\nc"
+	if res, ok := MoveLineUp(input, 2); !ok || res != "b\na\nc" {
+		t.Errorf("Expected %q, true, got %q, %v", "b\na\nc", res, ok)
+	}
+	if res, ok := MoveLineDown(input, 2); !ok || res != "a\nc\nb" {
+		t.Errorf("Expected %q, true, got %q, %v", "a\nc\nb", res, ok)
+	}
+	// Boundaries fail closed.
+	if res, ok := MoveLineUp(input, 1); ok || res != input {
+		t.Errorf("Expected %q, false, got %q, %v", input, res, ok)
+	}
+	if res, ok := MoveLineDown(input, 3); ok || res != input {
+		t.Errorf("Expected %q, false, got %q, %v", input, res, ok)
+	}
+	// Lines clamp into the buffer.
+	if res, ok := MoveLineDown(input, 0); !ok || res != "b\na\nc" {
+		t.Errorf("Expected %q, true, got %q, %v", "b\na\nc", res, ok)
+	}
+	if res, ok := MoveLineUp(input, 9); !ok || res != "a\nc\nb" {
+		t.Errorf("Expected %q, true, got %q, %v", "a\nc\nb", res, ok)
+	}
+}
+
+func TestDateTimeStamp(t *testing.T) {
+	fixed := time.Date(2026, time.December, 22, 10, 30, 0, 0, time.UTC)
+	if res := DateTimeStamp(fixed); res != "2026-12-22 10:30:00" {
+		t.Errorf("Expected %q, got %q", "2026-12-22 10:30:00", res)
+	}
+}
+
+func TestSplitLines(t *testing.T) {
+	if res := SplitLines("aaa bbb ccc", 5); res != "aaa\nbbb\nccc" {
+		t.Errorf("Expected %q, got %q", "aaa\nbbb\nccc", res)
+	}
+	// No space within the limit hard-splits.
+	if res := SplitLines("abcdefgh", 3); res != "abc\ndef\ngh" {
+		t.Errorf("Expected %q, got %q", "abc\ndef\ngh", res)
+	}
+	// Short lines pass through; non-positive widths change nothing.
+	if res := SplitLines("a\nb", 5); res != "a\nb" {
+		t.Errorf("Expected %q, got %q", "a\nb", res)
+	}
+	if res := SplitLines("a b", 0); res != "a b" {
+		t.Errorf("Expected %q, got %q", "a b", res)
+	}
+}
+
+func TestTabSpace(t *testing.T) {
+	if res := TabToSpace("a\tb"); res != "a    b" {
+		t.Errorf("Expected %q, got %q", "a    b", res)
+	}
+	if res := SpaceToTab("    x"); res != "\tx" {
+		t.Errorf("Expected %q, got %q", "\tx", res)
+	}
+	// Short remainders and interior spacing stay untouched.
+	if res := SpaceToTab("  x"); res != "  x" {
+		t.Errorf("Expected %q, got %q", "  x", res)
+	}
+	if res := SpaceToTab("a  b"); res != "a  b" {
+		t.Errorf("Expected %q, got %q", "a  b", res)
+	}
+}
+
+func TestDeleteLine(t *testing.T) {
+	input := "a\nb\nc"
+	if res := DeleteLine(input, 2); res != "a\nc" {
+		t.Errorf("Expected %q, got %q", "a\nc", res)
+	}
+	// Lines clamp into the buffer.
+	if res := DeleteLine(input, 0); res != "b\nc" {
+		t.Errorf("Expected %q, got %q", "b\nc", res)
+	}
+	if res := DeleteLine(input, 9); res != "a\nb" {
+		t.Errorf("Expected %q, got %q", "a\nb", res)
+	}
+	// Deleting the only line yields empty text.
+	if res := DeleteLine("x", 1); res != "" {
+		t.Errorf("Expected %q, got %q", "", res)
+	}
+}
+
+func TestConvertEOLSpace(t *testing.T) {
+	input := "a\r\nb\nc\rd"
+	if res := ConvertEOLToSpace(input); res != "a b c d" {
+		t.Errorf("Expected %q, got %q", "a b c d", res)
+	}
+	// Runs of spaces become runs of newlines with no collapsing.
+	if res := ConvertSpaceToEOL("a  b"); res != "a\n\nb" {
+		t.Errorf("Expected %q, got %q", "a\n\nb", res)
+	}
+}
+
+func TestReverseLineOrder(t *testing.T) {
+	input := "a\nb\nc"
+	if res := ReverseLineOrder(input); res != "c\nb\na" {
+		t.Errorf("Expected %q, got %q", "c\nb\na", res)
+	}
+	// A single line reverses onto itself.
+	if res := ReverseLineOrder("x"); res != "x" {
+		t.Errorf("Expected %q, got %q", "x", res)
+	}
+}
+
+func TestJoinLines(t *testing.T) {
+	input := "a\nb\nc"
+	if res, ok := JoinLines(input, 1, 3); !ok || res != "a b c" {
+		t.Errorf("Expected %q, true, got %q, %v", "a b c", res, ok)
+	}
+	// Reversed ranges normalize.
+	if res, ok := JoinLines(input, 3, 2); !ok || res != "a\nb c" {
+		t.Errorf("Expected %q, true, got %q, %v", "a\nb c", res, ok)
+	}
+	// Ranges covering fewer than two lines report false unchanged.
+	if res, ok := JoinLines(input, 2, 2); ok || res != input {
+		t.Errorf("Expected %q, false, got %q, %v", input, res, ok)
+	}
+	if res, ok := JoinLines(input, 3, 9); ok || res != input {
+		t.Errorf("Expected %q, false, got %q, %v", input, res, ok)
 	}
 }

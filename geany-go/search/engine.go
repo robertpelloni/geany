@@ -46,39 +46,41 @@ func (e *Engine) FindNext(text string, pattern string, startIndex int, flags Sea
 		return e.regexSearch(searchContext, pattern, startIndex, flags)
 	}
 
-	return e.plainSearch(searchContext, pattern, startIndex, flags)
+	return e.plainSearch(text, pattern, startIndex, flags)
 }
 
-func (e *Engine) plainSearch(context string, pattern string, offset int, flags SearchFlags) (*SearchResult, error) {
-	searchStr := context
+func (e *Engine) plainSearch(fullText string, pattern string, offset int, flags SearchFlags) (*SearchResult, error) {
 	pat := pattern
-
+	lowered := fullText
 	if !flags.MatchCase {
-		searchStr = strings.ToLower(context)
+		lowered = strings.ToLower(fullText)
 		pat = strings.ToLower(pattern)
 	}
 
-	idx := strings.Index(searchStr, pat)
-	if idx == -1 {
-		return nil, nil // Not found
-	}
-
-	absoluteStart := offset + idx
-	absoluteEnd := absoluteStart + len(pattern)
-
-	// Whole word check (basic implementation)
-	if flags.WholeWord {
-		if !isWholeWordMatch(textFromOffset(offset, context), absoluteStart, absoluteEnd) {
-			// Recursive call to find the *next* occurrence if this one isn't a whole word
-			return e.FindNext(context, pattern, absoluteEnd, flags)
+	searchPos := offset
+	for searchPos <= len(fullText)-len(pattern) {
+		rel := strings.Index(lowered[searchPos:], pat)
+		if rel == -1 {
+			return nil, nil // Not found
 		}
+		absoluteStart := searchPos + rel
+		absoluteEnd := absoluteStart + len(pattern)
+
+		// Whole word check against the full text so the
+		// previous-character guard can actually fire.
+		if flags.WholeWord && !isWholeWordMatch(fullText, absoluteStart, absoluteEnd) {
+			searchPos = absoluteStart + 1
+			continue
+		}
+
+		return &SearchResult{
+			Start: absoluteStart,
+			End:   absoluteEnd,
+			Text:  fullText[absoluteStart:absoluteEnd],
+		}, nil
 	}
 
-	return &SearchResult{
-		Start: absoluteStart,
-		End:   absoluteEnd,
-		Text:  context[idx : idx+len(pattern)],
-	}, nil
+	return nil, nil // Not found
 }
 
 func (e *Engine) regexSearch(context string, pattern string, offset int, flags SearchFlags) (*SearchResult, error) {
@@ -88,9 +90,11 @@ func (e *Engine) regexSearch(context string, pattern string, offset int, flags S
 		prefix = "(?i)"
 	}
 
-	// Whole word boundaries for regex
+	// Whole word boundaries for regex; the non-capturing group keeps
+	// alternations and anchors scoped inside the boundaries so that
+	// `cat|dog` becomes `\b(?:cat|dog)\b` instead of `\bcat|dog\b`.
 	if flags.WholeWord {
-		pattern = `\b` + pattern + `\b`
+		pattern = `\b(?:` + pattern + `)\b`
 	}
 
 	re, err := regexp.Compile(prefix + pattern)
@@ -110,34 +114,17 @@ func (e *Engine) regexSearch(context string, pattern string, offset int, flags S
 	}, nil
 }
 
-// Helper to reconstruct original text slice for word boundary checks
-func textFromOffset(offset int, context string) string {
-	// In a real implementation, we'd need the *full* text string passed down,
-	// or we'd just check the boundaries of the matched substring within the larger context.
-	// For this stub, we do a basic boundary check within the sliced context.
-	return context
-}
-
 // isWholeWordMatch performs a basic check to ensure characters surrounding a match are not alphanumeric.
+// 'text' is the full original text; 'start' and 'end' are absolute indices into it.
 func isWholeWordMatch(text string, start, end int) bool {
-	// Note: 'start' and 'end' here are absolute indices relative to the original text length.
-	// We need to adjust them to be relative to the 'text' slice we currently have.
-	// Because textFromOffset currently just returns the context slice, we assume start/end are 0-indexed into it for now
-	// This is a simplified boundary check for demonstration.
-
-	relStart := 0 // Simplified: assume the match is at the beginning of the slice for the check
-	relEnd := end - start
-
-	if relStart > 0 {
-		prevChar := text[relStart-1]
-		if isAlphanumeric(prevChar) {
+	if start > 0 {
+		if isAlphanumeric(text[start-1]) {
 			return false
 		}
 	}
 
-	if relEnd < len(text) {
-		nextChar := text[relEnd]
-		if isAlphanumeric(nextChar) {
+	if end < len(text) {
+		if isAlphanumeric(text[end]) {
 			return false
 		}
 	}
