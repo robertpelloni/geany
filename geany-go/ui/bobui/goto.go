@@ -73,6 +73,73 @@ func (w *Window) DeleteSelectionActiveDocument() bool {
 	return true
 }
 
+// DeleteForwardCharActiveDocument deletes the selection or the
+// character at the caret (the Del key) through the document's
+// DeleteForwardChar. It reports whether a delete ran: with no window
+// or no document it reports false and changes nothing. Text can
+// change, so all three readouts refresh when it runs. There is no
+// menu item and no keybinding: Del is a native key like macro
+// capture, with no N++ menu or mapper entry.
+func (w *Window) DeleteForwardCharActiveDocument() bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil {
+		return false
+	}
+	if !doc.DeleteForwardChar() {
+		return false
+	}
+	w.RefreshSummary()
+	w.RefreshSelection()
+	w.RefreshPosition()
+	return true
+}
+
+// BeginSelectActiveDocument arms the caret as the selection anchor
+// (Edit > Begin Select) through the document's BeginSelect. It reports
+// whether an anchor was armed: with no window or no document it
+// reports false and changes nothing. The unified Edit menu records
+// this action.
+func (w *Window) BeginSelectActiveDocument() bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil {
+		return false
+	}
+	if !doc.BeginSelect() {
+		return false
+	}
+	w.RefreshSelection()
+	w.RefreshPosition()
+	return true
+}
+
+// EndSelectActiveDocument selects from the armed anchor to the caret
+// (Edit > End Select) through the document's EndSelect. It reports
+// whether a selection was made: with no window, no document, or no
+// armed anchor it reports false and changes nothing, refreshing the
+// selection readout when it runs. The unified Edit menu records this
+// action.
+func (w *Window) EndSelectActiveDocument() bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil {
+		return false
+	}
+	if !doc.EndSelect() {
+		return false
+	}
+	w.RefreshSelection()
+	w.RefreshPosition()
+	return true
+}
+
 // FindNextActiveDocument finds the next occurrence of pattern in the
 // active buffer at or after the caret (Search > Find Next, F3),
 // selecting the match and moving the caret to the match end. Flags
@@ -83,6 +150,22 @@ func (w *Window) DeleteSelectionActiveDocument() bool {
 // misses). There is no wrap-around: callers restart from the origin
 // when the dialog layer asks to wrap. A hit refreshes the selection
 // readout.
+func (w *Window) GotoMatchingBraceActiveDocument() bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil {
+		return false
+	}
+	if !doc.GotoMatchingBrace() {
+		return false
+	}
+	w.RefreshSelection()
+	w.RefreshPosition()
+	return true
+}
+
 func (w *Window) FindNextActiveDocument(pattern string, flags search.SearchFlags) bool {
 	if w == nil || pattern == "" {
 		return false
@@ -110,6 +193,78 @@ func (w *Window) FindNextActiveDocument(pattern string, flags search.SearchFlags
 // pattern, no earlier hit, and a bad regex all report false and change
 // nothing. Like Find Next there is no wrap-around. A hit refreshes the
 // selection readout.
+func (w *Window) FindNextSelectedActiveDocument(flags search.SearchFlags) bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil || doc.Backend == nil {
+		return false
+	}
+	start, end := doc.Backend.GetSelection()
+	if start > end {
+		start, end = end, start
+	}
+	if start == end {
+		return false
+	}
+	pattern := doc.Backend.GetTextRange(start, end)
+	if pattern == "" {
+		return false
+	}
+	res, err := search.NewEngine().FindNext(doc.Backend.GetText(), pattern, end, flags)
+	if err != nil || res == nil {
+		return false
+	}
+	doc.Backend.SetSelection(res.Start, res.End)
+	doc.Backend.SetCursorPos(res.End)
+	w.RefreshSelection()
+	w.RefreshPosition()
+	return true
+}
+
+func (w *Window) FindPreviousSelectedActiveDocument(flags search.SearchFlags) bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil || doc.Backend == nil {
+		return false
+	}
+	start, end := doc.Backend.GetSelection()
+	if start > end {
+		start, end = end, start
+	}
+	if start == end {
+		return false
+	}
+	pattern := doc.Backend.GetTextRange(start, end)
+	if pattern == "" {
+		return false
+	}
+	hits, err := search.NewEngine().FindAll(doc.Backend.GetText(), pattern, flags)
+	if err != nil {
+		return false
+	}
+	found := false
+	hitStart, hitEnd := 0, 0
+	for _, h := range hits {
+		if h.End <= start {
+			hitStart, hitEnd, found = h.Start, h.End, true
+		} else {
+			break
+		}
+	}
+	if !found {
+		return false
+	}
+	doc.Backend.SetSelection(hitStart, hitEnd)
+	doc.Backend.SetCursorPos(hitStart)
+	w.RefreshSelection()
+	w.RefreshPosition()
+	return true
+}
+
 func (w *Window) FindPreviousActiveDocument(pattern string, flags search.SearchFlags) bool {
 	if w == nil || pattern == "" {
 		return false
@@ -242,6 +397,25 @@ func (w *Window) ClearAllBookmarksActiveDocument() bool {
 	return true
 }
 
+// InverseBookmarksActiveDocument flips every bookmark on the active
+// buffer's lines (Search > Inverse Bookmark) through the document's
+// InverseBookmarks, which counts lines from the backend text. It
+// reports whether the flip ran: a nil window, no document, or no
+// backend reports false and changes nothing. Flipping marks changes
+// no text, caret, or selection, so no readouts refresh — mirroring
+// the clear op. The unified Search menu records this action with its
+// live mapper label.
+func (w *Window) InverseBookmarksActiveDocument() bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil {
+		return false
+	}
+	return doc.InverseBookmarks()
+}
+
 // RemoveBookmarkedLinesActiveDocument deletes every bookmarked line in
 // the active buffer (Search > Remove Bookmarked Lines) through the
 // document's RemoveBookmarkedLines, which also clears the marks since
@@ -266,6 +440,93 @@ func (w *Window) RemoveBookmarkedLinesActiveDocument() bool {
 		return false
 	}
 	doc.Backend.SetText(strings.Join(remaining, "\n"))
+	w.RefreshSummary()
+	w.RefreshSelection()
+	w.RefreshPosition()
+	return true
+}
+
+// CopyBookmarkedLinesActiveDocument copies every bookmarked line in the
+// active buffer into the window's in-memory bookmark clipboard (Search >
+// Copy Bookmarked Lines). It reports whether lines were copied: with no
+// window, no document, or no backend, or when nothing is bookmarked, it
+// reports false and leaves the clipboard untouched so a prior copy
+// survives a miss. A successful copy stores a copy-safe snapshot and
+// changes no backend text, so no readouts refresh. The clipboard is
+// per-window and in-memory; no system clipboard is claimed.
+func (w *Window) CopyBookmarkedLinesActiveDocument() bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil || doc.Backend == nil {
+		return false
+	}
+	lines := strings.Split(doc.Backend.GetText(), "\n")
+	copied := doc.CopyBookmarkedLines(lines)
+	if len(copied) == 0 {
+		return false
+	}
+	out := make([]string, len(copied))
+	copy(out, copied)
+	w.bookmarkClipboard = out
+	return true
+}
+
+// CutBookmarkedLinesActiveDocument cuts every bookmarked line in the
+// active buffer into the window's in-memory bookmark clipboard (Search >
+// Cut Bookmarked Lines). It reports whether lines were cut: with no
+// window, no document, or no backend, or when nothing is bookmarked, it
+// reports false and leaves both the text and the clipboard untouched.
+// A successful cut overwrites the clipboard with a copy-safe snapshot,
+// rewrites the backend without the cut lines (marks clear since line
+// numbers shift), and refreshes all three readouts.
+func (w *Window) CutBookmarkedLinesActiveDocument() bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil || doc.Backend == nil {
+		return false
+	}
+	lines := strings.Split(doc.Backend.GetText(), "\n")
+	remaining, cut := doc.CutBookmarkedLines(lines)
+	if len(cut) == 0 {
+		return false
+	}
+	out := make([]string, len(cut))
+	copy(out, cut)
+	w.bookmarkClipboard = out
+	doc.Backend.SetText(strings.Join(remaining, "\n"))
+	w.RefreshSummary()
+	w.RefreshSelection()
+	w.RefreshPosition()
+	return true
+}
+
+// PasteBookmarkedLinesActiveDocument inserts the window's bookmark
+// clipboard before the caret's line (Search > Paste Bookmarked Lines).
+// It reports whether lines were pasted: with no window, no document, or
+// no backend, or when the clipboard is empty, it reports false and
+// changes nothing. Inserted lines arrive unmarked and later bookmarks
+// rebase downward through the document model; all three readouts
+// refresh on success. The caret is left for the native layer.
+func (w *Window) PasteBookmarkedLinesActiveDocument() bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil || doc.Backend == nil {
+		return false
+	}
+	if len(w.bookmarkClipboard) == 0 {
+		return false
+	}
+	lines := strings.Split(doc.Backend.GetText(), "\n")
+	at := editor.OffsetLine(doc.Backend.GetText(), doc.Backend.GetCursorPos())
+	pasted := make([]string, len(w.bookmarkClipboard))
+	copy(pasted, w.bookmarkClipboard)
+	doc.Backend.SetText(strings.Join(doc.PasteLinesAt(lines, at, pasted), "\n"))
 	w.RefreshSummary()
 	w.RefreshSelection()
 	w.RefreshPosition()

@@ -39,6 +39,12 @@ type Document struct {
 	Bookmarks *BookmarkManager
 	Hidden    *HiddenLineManager
 	Hex       *HexView
+	// SelectAnchor is the caret offset recorded by BeginSelect for a
+	// later EndSelect; HasSelectAnchor reports whether an anchor is
+	// armed. The anchor survives caret moves until BeginSelect
+	// overwrites it or a new document starts (zero value, disarmed).
+	SelectAnchor    int
+	HasSelectAnchor bool
 }
 
 // NewDocument initializes a new Document instance with fresh bookmark and

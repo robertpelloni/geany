@@ -1,6 +1,7 @@
 package textfx
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -210,5 +211,103 @@ func TestJoinLines(t *testing.T) {
 	}
 	if res, ok := JoinLines(input, 3, 9); ok || res != input {
 		t.Errorf("Expected %q, false, got %q, %v", input, res, ok)
+	}
+}
+
+func TestInvertCase(t *testing.T) {
+	if res := ToInvertCase("hELLO wORLD 123!"); res != "Hello World 123!" {
+		t.Errorf("Expected %q, got %q", "Hello World 123!", res)
+	}
+	if res := ToInvertCase(""); res != "" {
+		t.Errorf("Expected empty, got %q", res)
+	}
+	// Double inversion is the identity.
+	if res := ToInvertCase(ToInvertCase("aB1")); res != "aB1" {
+		t.Errorf("Expected %q, got %q", "aB1", res)
+	}
+}
+
+func TestIndentOutdent(t *testing.T) {
+	if res := IndentLines("a\nb"); res != "\ta\n\tb" {
+		t.Errorf("Expected %q, got %q", "\ta\n\tb", res)
+	}
+	if res := OutdentLines("\ta\n\tb"); res != "a\nb" {
+		t.Errorf("Expected %q, got %q", "a\nb", res)
+	}
+	// Up to one tabWidth of spaces outdents; longer runs keep the rest.
+	if res := OutdentLines("    x"); res != "x" {
+		t.Errorf("Expected %q, got %q", "x", res)
+	}
+	if res := OutdentLines("  x"); res != "x" {
+		t.Errorf("Expected %q, got %q", "x", res)
+	}
+	if res := OutdentLines("      x"); res != "  x" {
+		t.Errorf("Expected %q, got %q", "  x", res)
+	}
+	// No leading whitespace passes through; round-trip is exact.
+	if res := OutdentLines("x"); res != "x" {
+		t.Errorf("Expected %q, got %q", "x", res)
+	}
+	if res := OutdentLines(IndentLines("a\n\nb")); res != "a\n\nb" {
+		t.Errorf("Expected round-trip %q, got %q", "a\n\nb", res)
+	}
+}
+
+func TestCommentLines(t *testing.T) {
+	// Non-blank lines gain the prefix plus one space; blanks pass.
+	if res := CommentLines("a\n\nb", "//"); res != "// a\n\n// b" {
+		t.Errorf("Expected %q, got %q", "// a\n\n// b", res)
+	}
+	if res := CommentLines("x = 1", "#"); res != "# x = 1" {
+		t.Errorf("Expected %q, got %q", "# x = 1", res)
+	}
+	// Uncomment strips one level plus the added space; the pair
+	// round-trips exactly and already-commented lines stack.
+	if res := UncommentLines("// a\n\n// b", "//"); res != "a\n\nb" {
+		t.Errorf("Expected %q, got %q", "a\n\nb", res)
+	}
+	if res := UncommentLines("#x", "#"); res != "x" {
+		t.Errorf("Expected %q, got %q", "x", res)
+	}
+	if res := CommentLines("// a", "//"); res != "// // a" {
+		t.Errorf("Expected %q, got %q", "// // a", res)
+	}
+	if res := UncommentLines("// // a", "//"); res != "// a" {
+		t.Errorf("Expected %q, got %q", "// a", res)
+	}
+	// Line-start only: indented prefixes stay put.
+	if res := UncommentLines("  // x", "//"); res != "  // x" {
+		t.Errorf("Expected %q, got %q", "  // x", res)
+	}
+	// Empty prefixes change nothing.
+	if res := CommentLines("a", ""); res != "a" {
+		t.Errorf("Expected %q, got %q", "a", res)
+	}
+	if res := UncommentLines("// a", ""); res != "// a" {
+		t.Errorf("Expected %q, got %q", "// a", res)
+	}
+	if res := UncommentLines(CommentLines("a\n\nb", "//"), "//"); res != "a\n\nb" {
+		t.Errorf("Expected round-trip %q, got %q", "a\n\nb", res)
+	}
+}
+
+func TestRandomCase(t *testing.T) {
+	// Letters survive with case randomized; non-letters stay put.
+	res := ToRandomCase("ab12!", 1)
+	if len([]rune(res)) != 5 {
+		t.Fatalf("Expected 5 runes, got %q", res)
+	}
+	if got := strings.ToLower(res); got != "ab12!" {
+		t.Errorf("Expected letters preserved as %q, got %q", "ab12!", got)
+	}
+	if res[2] != '1' || res[3] != '2' || res[4] != '!' {
+		t.Errorf("Non-letters must pass through untouched, got %q", res)
+	}
+	// Same seed is deterministic; empty stays empty.
+	if again := ToRandomCase("ab12!", 1); again != res {
+		t.Errorf("Same seed must repeat, got %q then %q", res, again)
+	}
+	if empty := ToRandomCase("", 7); empty != "" {
+		t.Errorf("Expected empty, got %q", empty)
 	}
 }

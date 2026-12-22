@@ -2,6 +2,7 @@ package editor
 
 import (
 	"sort"
+	"strings"
 	"sync"
 )
 
@@ -204,6 +205,42 @@ func (d *Document) BookmarkedLines() []int {
 func (d *Document) ClearBookmarks() {
 	d.ensureBookmarkState()
 	d.Bookmarks.ClearBookmarks()
+}
+
+// InverseBookmarks flips every bookmark in lines 1..lineCount
+// (Search > Bookmark > Inverse Bookmark): marked lines unmark,
+// unmarked lines mark. Marks above lineCount are stale references
+// to lines the buffer no longer has, so they drop — mirroring how
+// RemoveBookmarkedLines clears marks its mutation invalidates. A
+// non-positive lineCount changes nothing.
+func (m *BookmarkManager) InverseBookmarks(lineCount int) {
+	if lineCount <= 0 {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	next := make(map[int]struct{}, lineCount)
+	for line := 1; line <= lineCount; line++ {
+		if _, ok := m.lines[line]; !ok {
+			next[line] = struct{}{}
+		}
+	}
+	m.lines = next
+}
+
+// InverseBookmarks flips every bookmark on the active buffer's lines
+// (Search > Inverse Bookmark), reporting whether it ran. The line
+// count derives from the backend text — one plus the newline count,
+// so an empty buffer still counts its single empty line — because the
+// test doubles implement GetText but not GetLineCount. A nil document
+// or a nil backend reports false and changes nothing.
+func (d *Document) InverseBookmarks() bool {
+	if d == nil || d.Backend == nil {
+		return false
+	}
+	d.ensureBookmarkState()
+	d.Bookmarks.InverseBookmarks(strings.Count(d.Backend.GetText(), "\n") + 1)
+	return true
 }
 
 func (d *Document) CopyBookmarkedLines(lines []string) []string {

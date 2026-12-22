@@ -104,6 +104,287 @@ func TestDeleteSelectionActiveDocument(t *testing.T) {
 	}
 }
 
+func TestDeleteForwardCharActiveDocument(t *testing.T) {
+	// No window, no document, no backend: nothing to delete.
+	var nilWindow *Window
+	if nilWindow.DeleteForwardCharActiveDocument() {
+		t.Fatal("nil window must delete nothing")
+	}
+	w := NewWindow()
+	if w.DeleteForwardCharActiveDocument() {
+		t.Fatal("empty window must delete nothing")
+	}
+	w.AddDocument(editor.NewDocument(1, "bare.txt", nil))
+	if w.DeleteForwardCharActiveDocument() {
+		t.Fatal("backend-less doc must delete nothing")
+	}
+	// A selection deletes like DeleteSelection with summary follow.
+	v := NewWindow()
+	backend := &textBackend{text: "ab cd"}
+	v.AddDocument(editor.NewDocument(2, "t.txt", backend))
+	backend.SetSelection(0, 2)
+	if !v.DeleteForwardCharActiveDocument() {
+		t.Fatal("live doc must report the delete")
+	}
+	if backend.text != " cd" {
+		t.Fatalf("selected range must delete: %q", backend.text)
+	}
+	if backend.cursor != 0 {
+		t.Fatalf("caret must collapse to the range start: %d", backend.cursor)
+	}
+	if text := v.statusBar.SummaryText(); text != "Words 1, Chars 3" {
+		t.Fatalf("delete must follow with the new summary: %q", text)
+	}
+	// An empty selection deletes the char at the caret.
+	backend.SetCursorPos(0)
+	backend.SetSelection(0, 0)
+	if !v.DeleteForwardCharActiveDocument() {
+		t.Fatal("caret delete must report the delete")
+	}
+	if backend.text != "cd" {
+		t.Fatalf("caret char must delete: %q", backend.text)
+	}
+	if text := v.statusBar.SummaryText(); text != "Words 1, Chars 2" {
+		t.Fatalf("caret delete must follow with the new summary: %q", text)
+	}
+	// A \r\n pair at the caret deletes as one unit.
+	backend.SetText("a\r\nb")
+	backend.SetCursorPos(1)
+	backend.SetSelection(1, 1)
+	if !v.DeleteForwardCharActiveDocument() {
+		t.Fatal("crlf delete must report the delete")
+	}
+	if backend.text != "ab" {
+		t.Fatalf("crlf pair must delete together: %q", backend.text)
+	}
+	// End of buffer parks the caret and still reports.
+	backend.SetCursorPos(len(backend.text))
+	backend.SetSelection(2, 2)
+	if !v.DeleteForwardCharActiveDocument() {
+		t.Fatal("eof delete must still report")
+	}
+	if backend.text != "ab" {
+		t.Fatalf("eof delete must change no text: %q", backend.text)
+	}
+	if backend.cursor != 2 {
+		t.Fatalf("eof delete must park at the end: %d", backend.cursor)
+	}
+}
+
+func TestBeginEndSelectActiveDocument(t *testing.T) {
+	// No window, no document: nothing to arm or select.
+	var nilWindow *Window
+	if nilWindow.BeginSelectActiveDocument() {
+		t.Fatal("nil window must arm nothing")
+	}
+	if nilWindow.EndSelectActiveDocument() {
+		t.Fatal("nil window must select nothing")
+	}
+	w := NewWindow()
+	if w.BeginSelectActiveDocument() {
+		t.Fatal("empty window must arm nothing")
+	}
+	if w.EndSelectActiveDocument() {
+		t.Fatal("empty window must select nothing")
+	}
+	// Backend-less documents arm/select nothing either.
+	w.AddDocument(editor.NewDocument(1, "bare.txt", nil))
+	if w.BeginSelectActiveDocument() {
+		t.Fatal("backend-less doc must arm nothing")
+	}
+	if w.EndSelectActiveDocument() {
+		t.Fatal("backend-less doc must select nothing")
+	}
+	// Ending with no anchor selects nothing.
+	v := NewWindow()
+	backend := &textBackend{text: "abcdef"}
+	v.AddDocument(editor.NewDocument(2, "t.txt", backend))
+	if v.EndSelectActiveDocument() {
+		t.Fatal("unanchored end must select nothing")
+	}
+	// Begin arms the caret; End selects anchor to caret.
+	if !v.BeginSelectActiveDocument() {
+		t.Fatal("live doc must report the arming")
+	}
+	backend.SetCursorPos(4)
+	if !v.EndSelectActiveDocument() {
+		t.Fatal("live doc must report the selection")
+	}
+	if start, end := backend.GetSelection(); start != 0 || end != 4 {
+		t.Fatalf("selection must span anchor to caret: (%d, %d)", start, end)
+	}
+	if backend.text != "abcdef" {
+		t.Fatalf("begin/end must not alter text: %q", backend.text)
+	}
+	// Menu-driven ops arm and extend through the same ops.
+	w2 := NewWindow()
+	wb := &textBackend{text: "abcdef"}
+	w2.AddDocument(editor.NewDocument(3, "w.txt", wb))
+	menu := w2.AddEditMenu(&MenuBar{})
+	if !menu.Invoke("Begin Select") {
+		t.Fatal("menu Begin Select must run")
+	}
+	wb.SetCursorPos(2)
+	if !menu.Invoke("End Select") {
+		t.Fatal("menu End Select must run")
+	}
+	if start, end := wb.GetSelection(); start != 0 || end != 2 {
+		t.Fatalf("menu selection must span anchor to caret: (%d, %d)", start, end)
+	}
+}
+
+// plainFlags is the zero search flag set the selection-find tests run
+// with: plain literal matching with the engine's zero-flag case fold.
+func plainFlags() search.SearchFlags {
+	return search.SearchFlags{}
+}
+
+func TestFindNextSelectedActiveDocument(t *testing.T) {
+	// No window, no document, backend-less: nothing to find.
+	var nilWindow *Window
+	if nilWindow.FindNextSelectedActiveDocument(plainFlags()) {
+		t.Fatal("nil window must find nothing")
+	}
+	w := NewWindow()
+	if w.FindNextSelectedActiveDocument(plainFlags()) {
+		t.Fatal("empty window must find nothing")
+	}
+	w.AddDocument(editor.NewDocument(1, "bare.txt", nil))
+	if w.FindNextSelectedActiveDocument(plainFlags()) {
+		t.Fatal("backend-less doc must find nothing")
+	}
+	// Empty and reversed selections: misses report, forward finds next.
+	v := NewWindow()
+	backend := &textBackend{text: "ab ab ab"}
+	v.AddDocument(editor.NewDocument(2, "t.txt", backend))
+	backend.SetSelection(4, 4)
+	if v.FindNextSelectedActiveDocument(plainFlags()) {
+		t.Fatal("empty selection must find nothing")
+	}
+	backend.SetSelection(0, 2)
+	if !v.FindNextSelectedActiveDocument(plainFlags()) {
+		t.Fatal("live doc must report the find")
+	}
+	if start, end := backend.GetSelection(); start != 3 || end != 5 {
+		t.Fatalf("selection find must span (3,5): (%d, %d)", start, end)
+	}
+	if got := backend.GetCursorPos(); got != 5 {
+		t.Fatalf("selection find must park at the match end: %d", got)
+	}
+	// Reversed selections normalize before finding.
+	backend.SetSelection(5, 3)
+	if !v.FindNextSelectedActiveDocument(plainFlags()) {
+		t.Fatal("reversed selection must report the find")
+	}
+	if start, end := backend.GetSelection(); start != 6 || end != 8 {
+		t.Fatalf("reversed find must span (6,8): (%d, %d)", start, end)
+	}
+	// Last occurrence finds nothing further.
+	backend.SetSelection(6, 8)
+	if v.FindNextSelectedActiveDocument(plainFlags()) {
+		t.Fatal("exhausted selection find must miss")
+	}
+	if got := backend.GetText(); got != "ab ab ab" {
+		t.Fatalf("selection finds must not alter text: %q", got)
+	}
+}
+
+func TestFindPreviousSelectedActiveDocument(t *testing.T) {
+	// No window, no document, backend-less: nothing to find.
+	var nilWindow *Window
+	if nilWindow.FindPreviousSelectedActiveDocument(plainFlags()) {
+		t.Fatal("nil window must find nothing")
+	}
+	w := NewWindow()
+	if w.FindPreviousSelectedActiveDocument(plainFlags()) {
+		t.Fatal("empty window must find nothing")
+	}
+	w.AddDocument(editor.NewDocument(1, "bare.txt", nil))
+	if w.FindPreviousSelectedActiveDocument(plainFlags()) {
+		t.Fatal("backend-less doc must find nothing")
+	}
+	// First occurrence has nothing before it; empty finds nothing.
+	v := NewWindow()
+	backend := &textBackend{text: "ab ab ab"}
+	v.AddDocument(editor.NewDocument(2, "t.txt", backend))
+	backend.SetSelection(0, 2)
+	if v.FindPreviousSelectedActiveDocument(plainFlags()) {
+		t.Fatal("first-occurrence selection must miss")
+	}
+	backend.SetSelection(4, 4)
+	if v.FindPreviousSelectedActiveDocument(plainFlags()) {
+		t.Fatal("empty selection must find nothing")
+	}
+	// Middle selection steps back with match-start parking.
+	backend.SetSelection(3, 5)
+	if !v.FindPreviousSelectedActiveDocument(plainFlags()) {
+		t.Fatal("live doc must report the find")
+	}
+	if start, end := backend.GetSelection(); start != 0 || end != 2 {
+		t.Fatalf("selection find must span (0,2): (%d, %d)", start, end)
+	}
+	if got := backend.GetCursorPos(); got != 0 {
+		t.Fatalf("selection find must park at the match start: %d", got)
+	}
+	// Reversed selections normalize before finding.
+	backend.SetSelection(8, 6)
+	if !v.FindPreviousSelectedActiveDocument(plainFlags()) {
+		t.Fatal("reversed selection must report the find")
+	}
+	if start, end := backend.GetSelection(); start != 3 || end != 5 {
+		t.Fatalf("reversed find must span (3,5): (%d, %d)", start, end)
+	}
+	if got := backend.GetText(); got != "ab ab ab" {
+		t.Fatalf("selection finds must not alter text: %q", got)
+	}
+}
+
+func TestGotoMatchingBraceActiveDocument(t *testing.T) {
+	// No window, no document: nothing to jump to.
+	var nilWindow *Window
+	if nilWindow.GotoMatchingBraceActiveDocument() {
+		t.Fatal("nil window must jump nothing")
+	}
+	w := NewWindow()
+	if w.GotoMatchingBraceActiveDocument() {
+		t.Fatal("empty window must jump nothing")
+	}
+	// Backend-less documents jump nothing either.
+	w.AddDocument(editor.NewDocument(1, "bare.txt", nil))
+	if w.GotoMatchingBraceActiveDocument() {
+		t.Fatal("backend-less doc must jump nothing")
+	}
+	// Caret beside the opener lands on the closer.
+	v := NewWindow()
+	backend := &textBackend{text: "(a(b))"}
+	v.AddDocument(editor.NewDocument(2, "t.txt", backend))
+	if !v.GotoMatchingBraceActiveDocument() {
+		t.Fatal("live doc must report the jump")
+	}
+	if got := backend.GetCursorPos(); got != 5 {
+		t.Fatalf("jump must land on the outer closer: %d", got)
+	}
+	// Caret past the end falls back to the closer and jumps back.
+	backend.SetCursorPos(len(backend.text))
+	if !v.GotoMatchingBraceActiveDocument() {
+		t.Fatal("live doc must report the return jump")
+	}
+	if got := backend.GetCursorPos(); got != 0 {
+		t.Fatalf("return jump must land on the opener: %d", got)
+	}
+	// Caret beside no brace misses in place with text untouched.
+	backend.SetCursorPos(1)
+	if v.GotoMatchingBraceActiveDocument() {
+		t.Fatal("non-brace caret must jump nothing")
+	}
+	if got := backend.GetCursorPos(); got != 1 {
+		t.Fatalf("miss must leave the caret: %d", got)
+	}
+	if got := backend.GetText(); got != "(a(b))" {
+		t.Fatalf("brace jumps must not alter text: %q", got)
+	}
+}
+
 func TestFindNextActiveDocument(t *testing.T) {
 	plain := search.SearchFlags{}
 	// Nil window, empty window, backend-less doc, and empty pattern miss.
@@ -508,6 +789,46 @@ func TestClearAllBookmarksActiveDocument(t *testing.T) {
 	}
 }
 
+func TestInverseBookmarksActiveDocument(t *testing.T) {
+	// Nil window, empty window, and backend-less doc flip nothing:
+	// the line count comes from backend text, so unlike clearing
+	// inversion needs one.
+	var nilWindow *Window
+	if nilWindow.InverseBookmarksActiveDocument() {
+		t.Fatal("nil window must flip nothing")
+	}
+	w := NewWindow()
+	if w.InverseBookmarksActiveDocument() {
+		t.Fatal("empty window must flip nothing")
+	}
+	w.AddDocument(editor.NewDocument(1, "bare.txt", nil))
+	if w.InverseBookmarksActiveDocument() {
+		t.Fatal("backend-less doc must flip nothing")
+	}
+	// Three-line buffer with line 2 marked flips to lines 1 and 3,
+	// and a second flip restores line 2 alone.
+	v := NewWindow()
+	backend := &textBackend{text: "a\nb\nc"}
+	v.AddDocument(editor.NewDocument(2, "t.txt", backend))
+	doc := v.GetActiveDocument()
+	doc.ToggleBookmark(2)
+	if !v.InverseBookmarksActiveDocument() {
+		t.Fatal("inverse must report a flip")
+	}
+	if got := doc.BookmarkedLines(); len(got) != 2 || got[0] != 1 || got[1] != 3 {
+		t.Fatalf("inverse must leave lines 1 and 3: %v", got)
+	}
+	if got := backend.GetText(); got != "a\nb\nc" {
+		t.Fatalf("inverse must keep the text: %q", got)
+	}
+	if !v.InverseBookmarksActiveDocument() {
+		t.Fatal("second inverse must report a flip")
+	}
+	if got := doc.BookmarkedLines(); len(got) != 1 || got[0] != 2 {
+		t.Fatalf("second inverse must restore line 2: %v", got)
+	}
+}
+
 func TestRemoveBookmarkedLinesActiveDocument(t *testing.T) {
 	// Nil window, empty window, and backend-less doc remove nothing:
 	// removal rewrites backend text, so unlike clearing it needs one.
@@ -561,5 +882,113 @@ func TestRemoveBookmarkedLinesActiveDocument(t *testing.T) {
 	}
 	if got := wb.GetText(); got != "b" {
 		t.Fatalf("menu removed text wrong: %q", got)
+	}
+}
+
+func TestCopyCutPasteBookmarkedLinesActiveDocument(t *testing.T) {
+	// Nil window, empty window, and backend-less doc miss on all three ops.
+	var nilWindow *Window
+	if nilWindow.CopyBookmarkedLinesActiveDocument() {
+		t.Fatal("nil window must copy nothing")
+	}
+	if nilWindow.CutBookmarkedLinesActiveDocument() {
+		t.Fatal("nil window must cut nothing")
+	}
+	if nilWindow.PasteBookmarkedLinesActiveDocument() {
+		t.Fatal("nil window must paste nothing")
+	}
+	w := NewWindow()
+	if w.CopyBookmarkedLinesActiveDocument() || w.CutBookmarkedLinesActiveDocument() || w.PasteBookmarkedLinesActiveDocument() {
+		t.Fatal("empty window must miss all three ops")
+	}
+	w.AddDocument(editor.NewDocument(1, "bare.txt", nil))
+	if w.CopyBookmarkedLinesActiveDocument() || w.CutBookmarkedLinesActiveDocument() || w.PasteBookmarkedLinesActiveDocument() {
+		t.Fatal("backend-less doc must miss all three ops")
+	}
+	// Unmarked buffer: copy and cut miss, empty clipboard pastes nothing.
+	v := NewWindow()
+	backend := &textBackend{text: "a\nb\nc"}
+	v.AddDocument(editor.NewDocument(2, "r.txt", backend))
+	if v.CopyBookmarkedLinesActiveDocument() {
+		t.Fatal("unmarked buffer must copy nothing")
+	}
+	if v.CutBookmarkedLinesActiveDocument() {
+		t.Fatal("unmarked buffer must cut nothing")
+	}
+	if v.PasteBookmarkedLinesActiveDocument() {
+		t.Fatal("empty clipboard must paste nothing")
+	}
+	if got := backend.GetText(); got != "a\nb\nc" {
+		t.Fatalf("misses must keep text: %q", got)
+	}
+	// Copy keeps text and marks; paste inserts the snapshot before the caret line.
+	doc := v.GetActiveDocument()
+	doc.ToggleBookmark(1)
+	doc.ToggleBookmark(3)
+	if !v.CopyBookmarkedLinesActiveDocument() {
+		t.Fatal("copy must report a copy")
+	}
+	if got := backend.GetText(); got != "a\nb\nc" {
+		t.Fatalf("copy must not rewrite text: %q", got)
+	}
+	if marked := doc.BookmarkedLines(); len(marked) != 2 || marked[0] != 1 || marked[1] != 3 {
+		t.Fatalf("copy must keep the marks: %v", marked)
+	}
+	backend.SetCursorPos(2)
+	if !v.PasteBookmarkedLinesActiveDocument() {
+		t.Fatal("paste must report a paste")
+	}
+	if got := backend.GetText(); got != "a\na\nc\nb\nc" {
+		t.Fatalf("pasted text wrong: %q", got)
+	}
+	if marked := doc.BookmarkedLines(); len(marked) != 2 || marked[0] != 1 || marked[1] != 5 {
+		t.Fatalf("paste must rebase later marks to [1 5]: %v", marked)
+	}
+	// Cut removes the lines, clears the marks, and refreshes the summary.
+	c := NewWindow()
+	cb := &textBackend{text: "a\nb\nc"}
+	c.AddDocument(editor.NewDocument(4, "c.txt", cb))
+	c.GetActiveDocument().ToggleBookmark(2)
+	if !c.CutBookmarkedLinesActiveDocument() {
+		t.Fatal("cut must report a cut")
+	}
+	if got := cb.GetText(); got != "a\nc" {
+		t.Fatalf("cut text wrong: %q", got)
+	}
+	if len(c.GetActiveDocument().BookmarkedLines()) != 0 {
+		t.Fatal("cut must clear the marks")
+	}
+	if got := c.statusBar.SummaryText(); got != "Words 2, Chars 3" {
+		t.Fatalf("summary must follow the cut: %q", got)
+	}
+	if !c.PasteBookmarkedLinesActiveDocument() {
+		t.Fatal("paste of the cut must report a paste")
+	}
+	if got := cb.GetText(); got != "b\na\nc" {
+		t.Fatalf("paste-after-cut text wrong: %q", got)
+	}
+	// Menu-driven copy/cut/paste chain.
+	mw := NewWindow()
+	mb := &textBackend{text: "a\nb\nc"}
+	mw.AddDocument(editor.NewDocument(5, "m.txt", mb))
+	mw.GetActiveDocument().ToggleBookmark(2)
+	mmenu := mw.AddSearchMenu(&MenuBar{})
+	if !mmenu.Invoke("Copy Bookmarked Lines") {
+		t.Fatal("menu copy must run")
+	}
+	if got := mb.GetText(); got != "a\nb\nc" {
+		t.Fatalf("menu copy must keep text: %q", got)
+	}
+	if !mmenu.Invoke("Cut Bookmarked Lines") {
+		t.Fatal("menu cut must run")
+	}
+	if got := mb.GetText(); got != "a\nc" {
+		t.Fatalf("menu cut text wrong: %q", got)
+	}
+	if !mmenu.Invoke("Paste Bookmarked Lines") {
+		t.Fatal("menu paste must run")
+	}
+	if got := mb.GetText(); got != "b\na\nc" {
+		t.Fatalf("menu paste text wrong: %q", got)
 	}
 }

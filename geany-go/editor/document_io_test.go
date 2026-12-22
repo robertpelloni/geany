@@ -121,6 +121,71 @@ func TestDocumentIOCodecUnification(t *testing.T) {
 	}
 }
 
+func TestDocumentRenameTo(t *testing.T) {
+	tempDir := t.TempDir()
+
+	// Untitled, empty destination, and read-only fail closed with
+	// nothing written and document state untouched.
+	if doc := NewDocument(1, "", nil); doc.RenameTo(filepath.Join(tempDir, "x.txt"), []byte("hi")) == nil {
+		t.Fatal("untitled rename must fail")
+	}
+	old := filepath.Join(tempDir, "old.txt")
+	os.WriteFile(old, []byte("v1"), 0644)
+	if doc := NewDocument(2, old, nil); doc.RenameTo("", []byte("hi")) == nil {
+		t.Fatal("empty destination must fail")
+	}
+	ro := NewDocument(3, old, nil)
+	ro.ReadOnly = true
+	dst := filepath.Join(tempDir, "new.txt")
+	if ro.RenameTo(dst, []byte("hi")) == nil {
+		t.Fatal("read-only rename must fail")
+	}
+	if _, err := os.Stat(dst); !os.IsNotExist(err) {
+		t.Fatal("failed rename must write nothing")
+	}
+	if disk, _ := os.ReadFile(old); string(disk) != "v1" {
+		t.Fatalf("failed rename must leave the original: %q", disk)
+	}
+
+	// Live rename writes the buffer, removes the original, and
+	// re-points the document with a clean state.
+	doc := NewDocument(4, old, nil)
+	if err := doc.RenameTo(dst, []byte("v2")); err != nil {
+		t.Fatalf("RenameTo failed: %v", err)
+	}
+	if disk, _ := os.ReadFile(dst); string(disk) != "v2" {
+		t.Fatalf("destination bytes wrong: %q", disk)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatal("original must be removed")
+	}
+	if doc.FileName != dst || doc.BaseName != "new.txt" || doc.Changed {
+		t.Fatalf("document must follow the rename cleanly: %+v", doc)
+	}
+
+	// Renaming onto the current path is a no-op that still reports ok.
+	if err := doc.RenameTo(dst, []byte("other")); err != nil {
+		t.Fatalf("same-path rename must report ok: %v", err)
+	}
+	if disk, _ := os.ReadFile(dst); string(disk) != "v2" {
+		t.Fatalf("same-path rename must touch nothing: %q", disk)
+	}
+
+	// BOM rules match Save: the recorded mark is re-applied.
+	bomOld := filepath.Join(tempDir, "bom.txt")
+	os.WriteFile(bomOld, []byte{0xEF, 0xBB, 0xBF, 'A'}, 0644)
+	bdoc := NewDocument(5, bomOld, nil)
+	bdoc.Open()
+	bomNew := filepath.Join(tempDir, "bom-new.txt")
+	if err := bdoc.RenameTo(bomNew, []byte{'B'}); err != nil {
+		t.Fatalf("RenameTo failed: %v", err)
+	}
+	disk, _ := os.ReadFile(bomNew)
+	if len(disk) != 4 || disk[0] != 0xEF || disk[3] != 'B' {
+		t.Fatalf("renamed bytes must re-apply the BOM: %v", disk)
+	}
+}
+
 func TestDocumentOpenPipesToBackend(t *testing.T) {
 	tempDir := t.TempDir()
 

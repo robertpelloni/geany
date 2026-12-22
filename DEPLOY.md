@@ -42,6 +42,28 @@ cmake --build build
 cd subprojects/btk
 cmake -S . -B build -G "Ninja"
 cmake --build build
+## bobui (Qt6) Signal Bridge Mapping
+The native Qt6 layer owns the QObjects and emits; `geany-go/ui/bobui`
+owns the routing through `Window.DispatchSignal`, so each Qt signal
+lands on exactly one tested model op. The C++ side forwards only — it
+never mutates document state directly.
+
+| Qt6 signal | Forwarded as | Model op |
+|---|---|---|
+| `QTabWidget::currentChanged` | `SignalTabChanged` + tab index | `SetActiveDocument` (fail-closed on bad index, strip syncs) |
+| `QTextDocument::contentsChanged` | `SignalTextChanged` | `RefreshSummary` + `RefreshSelection` + `RefreshPosition` |
+| `QTextCursor::positionChanged` | `SignalCursorMoved` + byte offset | clamped `SetCursorPos` + `RefreshPosition` |
+
+Unknown kinds, nil windows, missing documents, and backend-less
+buffers report `false` with nothing changed; cursor offsets clamp into
+the buffer. A scripted mock emitter (`ui/bobui/signals_session_test.go`)
+replays native sessions through the bridge to prove model convergence.
+All three toolkits implement this contract in their own
+bridge file (`ui/bobui/signals.go`, `ui/bobgui/signals.go`,
+`ui/btk/signals.go`) with per-toolkit source signals: Qt6
+`currentChanged`/`contentsChanged`/`positionChanged` on bobui,
+GTK `switch-page`/`changed`/`mark-set` on bobgui, CopperSpice
+`currentChanged`/`contentsChanged`/`positionChanged` on btk.
 ## Submodule Dependencies
 Before building, ensure all UI submodules are pulled and initialized correctly:
 ```bash
@@ -88,10 +110,10 @@ Key inventory (action ID → command): `find-next`, `find-prev`, `find-next-sele
 `goto-line`, `goto-matching-brace`, `save`, `save-copy-as`, `compare-documents`,
 `toggle-bookmark`, `next-bookmark`, `prev-bookmark`, `clear-bookmarks`, `remove-bookmarked-lines`,
 `copy-bookmarked-lines`, `cut-bookmarked-lines`, `paste-bookmarked-lines`, `toggle-document-map`, `show-whitespace`, `show-end-of-line`, `show-indent-guide`, `show-line-numbers`, `toggle-word-wrap`, `zoom-in`, `zoom-out`, `restore-zoom`, `toggle-full-screen`, `always-on-top`, `save-all`, `save-as`, `close`,
-`close-all`, `reload`, `replace-all`, `hide-lines`, `show-all-lines`, `start-macro-recording`,
+`close-all`, `close-others`, `close-left`, `close-right`, `clear-recent-files`, `reload`, `replace-all`, `hide-lines`, `show-all-lines`, `start-macro-recording`,
 `stop-macro-recording`, `play-macro`, `inverse-bookmark`, `compare-next-change`,
-`compare-prev-change`, `synchronize-scrolling`, `next-tab`,
-`previous-tab`. Delete the section to restore
+`compare-prev-change`, `clear-compare`, `synchronize-scrolling`, `next-tab`,
+`previous-tab`, `hex-view`. Delete the section to restore
 shipped defaults via `ResetAll`.
 
 Key inventory (item ID → control): `line-sort`, `line-duplicate`,

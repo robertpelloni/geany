@@ -9,17 +9,25 @@ import (
 const MaxFindHistory = 20
 
 // FindDialog holds the Find/Replace dialog state backing Search > Find
-// and Search > Replace: the current pattern, the replacement text, and
-// the match flags. SubmitPattern records each committed pattern at the
-// head of a deduplicated, capped history for the dialog's dropdown;
-// stepping (Find Next) never touches history on its own. Like the rest
-// of the ui package, it assumes single-goroutine UI-thread use and
-// carries no locking.
+// and Search > Replace: the current pattern, the replacement text,
+// the match flags, the Find in Files root directory, and the Find in
+// Files extension filter. SubmitPattern records each committed pattern
+// at the head of a deduplicated, capped history for the dialog's
+// dropdown; stepping (Find Next) never touches history on its own.
+// The directory and filter are plain fields the native folder picker
+// fills; the engine only reads the filter. Like the rest of the ui
+// package, it assumes single-goroutine UI-thread use and carries no
+// locking.
 type FindDialog struct {
 	Pattern     string
 	Replacement string
 	Flags       search.SearchFlags
-	history     []string
+	// Directory is the Find in Files search root; empty means no
+	// search runs. Extensions limits hits to those file suffixes
+	// (e.g. ".go"); nil or empty means every file.
+	Directory  string
+	Extensions []string
+	history    []string
 }
 
 // SubmitPattern commits p as the current pattern, moving any existing

@@ -69,14 +69,14 @@ func TestFileMenuSaveItem(t *testing.T) {
 		t.Fatal("menu must be created")
 	}
 	items := menu.Items()
-	if len(items) != 5 || items[0].Title != "Save" || items[1].Title != "Save All" || items[2].Title != "Reload" || items[3].Title != "Close" || items[4].Title != "Close All" {
-		t.Fatalf("File menu must hold Save, Save All, Reload, Close, Close All: %+v", items)
+	if len(items) != 9 || items[0].Title != "Save" || items[1].Title != "Save All" || items[2].Title != "Reload" || items[3].Title != "Close" || items[4].Title != "Close All" || items[5].Title != "Close Others" || items[6].Title != "Close to the Left" || items[7].Title != "Close to the Right" || items[8].Title != "Empty Recent Files List" {
+		t.Fatalf("File menu must hold Save, Save All, Reload, Close, Close All, Close Others, Close to the Left, Close to the Right, Empty Recent Files List: %+v", items)
 	}
 	if items[0].Shortcut != "CTRL+S" {
 		t.Fatalf("Save item must show the mapper shortcut: %q", items[0].Shortcut)
 	}
 	// New File items surface their mapper shortcuts; unbound actions show none.
-	if items[1].Shortcut != "CTRL+SHIFT+S" || items[2].Shortcut != "" || items[3].Shortcut != "CTRL+W" || items[4].Shortcut != "" {
+	if items[1].Shortcut != "CTRL+SHIFT+S" || items[2].Shortcut != "" || items[3].Shortcut != "CTRL+W" || items[4].Shortcut != "" || items[5].Shortcut != "" || items[6].Shortcut != "" || items[7].Shortcut != "" || items[8].Shortcut != "" {
 		t.Fatalf("File items must show live shortcuts: %+v", items)
 	}
 	// Invoke runs the bound save even with nothing open.
@@ -141,6 +141,63 @@ func TestFileMenuSaveItem(t *testing.T) {
 	}
 	if c.GetActiveDocument() != nil {
 		t.Fatal("menu Close All must empty the window")
+	}
+	// Close Others/Left/Right items act on the window through the menu.
+	d := NewWindow()
+	var kpaths []string
+	for i, name := range []string{"k1.txt", "k2.txt", "k3.txt"} {
+		p := filepath.Join(root, name)
+		os.WriteFile(p, []byte("K"), 0o644)
+		if _, err := d.OpenDecodedFile(i+1, p, &textBackend{}); err != nil {
+			t.Fatal(err)
+		}
+		kpaths = append(kpaths, p)
+	}
+	dmenu := d.AddFileMenu(&MenuBar{})
+	if !d.SetActiveDocument(1) {
+		t.Fatal("must select the middle tab")
+	}
+	if !dmenu.Invoke("Close to the Left") {
+		t.Fatal("menu Close to the Left must run")
+	}
+	if got := d.GetActiveDocument(); got == nil || got.FileName != kpaths[1] {
+		t.Fatalf("menu Close to the Left must keep the active doc: %+v", got)
+	}
+	if !dmenu.Invoke("Close to the Right") {
+		t.Fatal("menu Close to the Right must run")
+	}
+	if got := d.GetActiveDocument(); got == nil || got.FileName != kpaths[1] {
+		t.Fatalf("menu Close to the Right must keep the active doc: %+v", got)
+	}
+	if !dmenu.Invoke("Close Others") {
+		t.Fatal("menu Close Others must run")
+	}
+	if got := d.GetActiveDocument(); got == nil || got.FileName != kpaths[1] {
+		t.Fatalf("menu Close Others must keep the active doc: %+v", got)
+	}
+	if head, ok := d.RecentFiles().MostRecent(); !ok || head != kpaths[2] {
+		t.Fatalf("menu close-multiple must track the last closed path: %q, %v", head, ok)
+	}
+	// Empty Recent Files List clears the history through the menu.
+	e := NewWindow()
+	ep := filepath.Join(root, "e1.txt")
+	os.WriteFile(ep, []byte("E1"), 0o644)
+	if _, err := e.OpenDecodedFile(1, ep, &textBackend{}); err != nil {
+		t.Fatal(err)
+	}
+	emenu := e.AddFileMenu(&MenuBar{})
+	e.CloseActiveDocument()
+	if _, ok := e.RecentFiles().MostRecent(); !ok {
+		t.Fatal("close must record history first")
+	}
+	if !emenu.Invoke("Empty Recent Files List") {
+		t.Fatal("menu Empty Recent Files List must run")
+	}
+	if _, ok := e.RecentFiles().MostRecent(); ok {
+		t.Fatal("menu Empty must drop the history")
+	}
+	if e.ClearRecentHistory() {
+		t.Fatal("second clear must report no change")
 	}
 	// Nil window and nil bar yield no menu.
 	var nilWindow *Window
@@ -331,5 +388,80 @@ func TestSaveActiveDocumentAs(t *testing.T) {
 	}
 	if disk, _ := os.ReadFile(moved); string(disk) != "v3" {
 		t.Fatalf("post-move Save must write the new path: %q", disk)
+	}
+}
+
+func TestRenameActiveDocument(t *testing.T) {
+	// Nil window, empty window, backend-less doc, empty path, and
+	// untitled buffers rename nothing.
+	var nilWindow *Window
+	if nilWindow.RenameActiveDocument(filepath.Join(t.TempDir(), "x.txt")) {
+		t.Fatal("nil window must report no rename")
+	}
+	w := NewWindow()
+	if w.RenameActiveDocument(filepath.Join(t.TempDir(), "nobody.txt")) {
+		t.Fatal("empty window must report no rename")
+	}
+	if w.RenameActiveDocument("") {
+		t.Fatal("empty path must report no rename")
+	}
+	bw := NewWindow()
+	bw.AddDocument(editor.NewDocument(1, "bare.txt", nil))
+	if bw.RenameActiveDocument(filepath.Join(t.TempDir(), "x.txt")) {
+		t.Fatal("backend-less doc must report no rename")
+	}
+	uw := NewWindow()
+	uw.AddDocument(editor.NewDocument(2, "", &textBackend{text: "x"}))
+	if uw.RenameActiveDocument(filepath.Join(t.TempDir(), "y.txt")) {
+		t.Fatal("untitled doc must report no rename")
+	}
+	// Read-only documents fail closed without touching disk.
+	root := t.TempDir()
+	src := filepath.Join(root, "orig.txt")
+	os.WriteFile(src, []byte("v1"), 0o644)
+	v := NewWindow()
+	backend := &textBackend{}
+	if _, err := v.OpenDecodedFile(2, src, backend); err != nil {
+		t.Fatal(err)
+	}
+	odoc := v.GetActiveDocument()
+	odoc.ReadOnly = true
+	backend.text = "v2"
+	locked := filepath.Join(root, "locked.txt")
+	if v.RenameActiveDocument(locked) {
+		t.Fatal("read-only rename must fail")
+	}
+	if _, err := os.Stat(locked); !os.IsNotExist(err) {
+		t.Fatal("failed rename must write nothing")
+	}
+	if disk, _ := os.ReadFile(src); string(disk) != "v1" {
+		t.Fatalf("failed rename must leave the original: %q", disk)
+	}
+	// Live rename moves the buffer: new path written, original
+	// removed, document re-pointed with a refreshed summary.
+	odoc.ReadOnly = false
+	moved := filepath.Join(root, "moved.txt")
+	if !v.RenameActiveDocument(moved) {
+		t.Fatal("rename must report a rename")
+	}
+	if disk, _ := os.ReadFile(moved); string(disk) != "v2" {
+		t.Fatalf("rename must write the destination: %q", disk)
+	}
+	if _, err := os.Stat(src); !os.IsNotExist(err) {
+		t.Fatal("rename must remove the original")
+	}
+	if odoc.FileName != moved || odoc.BaseName != "moved.txt" {
+		t.Fatalf("buffer must keep the new path: %+v", odoc)
+	}
+	if got := v.statusBar.SummaryText(); got != "Words 1, Chars 2" {
+		t.Fatalf("summary must follow the rename: %q", got)
+	}
+	// Plain Save follows the buffer to its new path afterwards.
+	backend.text = "v3"
+	if !v.SaveActiveDocument() {
+		t.Fatal("Save must follow the buffer to its new path")
+	}
+	if disk, _ := os.ReadFile(moved); string(disk) != "v3" {
+		t.Fatalf("post-rename Save must write the new path: %q", disk)
 	}
 }

@@ -59,9 +59,10 @@ func (w *Window) IsCompareVisible() bool {
 }
 
 // HideCompareDocuments closes the compare pane and drops its script
-// (Search > Compare Documents lifecycle). It reports whether a window
-// was present to close; an already-closed pane still reports true. A
-// nil window reports false and changes nothing.
+// (Search > Clear Active Compare, ending the Compare Documents
+// lifecycle). It reports whether a window was present to close; an
+// already-closed pane still reports true. A nil window reports false
+// and changes nothing.
 func (w *Window) HideCompareDocuments() bool {
 	if w == nil {
 		return false
@@ -100,4 +101,75 @@ func (w *Window) CurrentCompareDifference() (editor.DiffLine, bool) {
 		return v.Current()
 	}
 	return editor.DiffLine{}, false
+}
+
+// CompareRenderRow is the display-ready projection of one DiffLine
+// that native side-by-side panes bind to 1:1: the left-pane and
+// right-pane cell text plus whether the row is a difference. Same
+// rows fill both cells with the shared text; Del rows fill only Left
+// and Add rows only Right. Current marks the row under the view
+// cursor for the native highlight; it resolves at render time, so
+// cursor moves need no separate refresh call.
+type CompareRenderRow struct {
+	Left    string
+	Right   string
+	Changed bool
+	Current bool
+}
+
+// RenderCompareRows snapshots the open view's script into display
+// rows for the native renderer, in script order. A nil window or a
+// closed view reports nil; mutating the return never disturbs the
+// view.
+func (w *Window) RenderCompareRows() []CompareRenderRow {
+	v := w.compareViewState()
+	if v == nil {
+		return nil
+	}
+	rows := v.Rows()
+	if len(rows) == 0 {
+		return nil
+	}
+	cur, _ := v.Current()
+	out := make([]CompareRenderRow, 0, len(rows))
+	for _, r := range rows {
+		var row CompareRenderRow
+		switch r.Op {
+		case editor.DiffDel:
+			row = CompareRenderRow{Left: r.Text, Changed: true}
+		case editor.DiffAdd:
+			row = CompareRenderRow{Right: r.Text, Changed: true}
+		default:
+			row = CompareRenderRow{Left: r.Text, Right: r.Text}
+		}
+		if row.Changed && r.Op == cur.Op && r.AIndex == cur.AIndex && r.BIndex == cur.BIndex {
+			row.Current = true
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+// refreshCompareView keeps an open compare view truthful across
+// document closes and reloads: with a comparable active-vs-next pair
+// left it re-runs the diff, otherwise it closes the pane. A closed
+// view stays closed, so windows that never compare pay nothing. Tab
+// switches alone never refresh — the user may keep reading a diff
+// while editing elsewhere; only destructive or content-changing ops
+// call this. It relies on CompareActiveDocumentWithNext failing
+// closed, so backend-less peers hide the pane instead of rendering
+// stale rows.
+func (w *Window) refreshCompareView() {
+	if w == nil {
+		return
+	}
+	v := w.compareViewState()
+	if v == nil || !v.IsVisible() {
+		return
+	}
+	if rows, ok := w.CompareActiveDocumentWithNext(); ok {
+		v.Show(rows)
+		return
+	}
+	v.Hide()
 }

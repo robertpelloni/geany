@@ -70,7 +70,7 @@ func (r *RecentFiles) Remove(path string) {
 	r.files = kept
 }
 
-// Clear empties the history, e.g. for a "Clear Recent Files" menu item.
+// Clear empties the history, e.g. for an "Empty Recent Files List" menu item.
 func (r *RecentFiles) Clear() {
 	r.mu.Lock()
 	defer r.mu.Unlock()

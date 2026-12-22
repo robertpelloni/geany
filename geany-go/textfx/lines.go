@@ -83,3 +83,42 @@ func MoveLineDown(text string, line int) (string, bool) {
 	lines[line-1], lines[line] = lines[line], lines[line-1]
 	return strings.Join(lines, "\n"), true
 }
+
+// CommentLines prefixes every non-blank line with the filetype comment
+// prefix plus one space (Notepad++ Comment). Blank lines pass through
+// so commenting never injects trailing whitespace, and already
+// commented lines stack another level (uncomment strips one level at
+// a time). Matching is line-start only: indented code is commented at
+// column 0, keeping the round-trip with UncommentLines exact. An empty
+// prefix leaves the text unchanged.
+func CommentLines(text, prefix string) string {
+	if prefix == "" {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		if strings.TrimSpace(line) != "" {
+			lines[i] = prefix + " " + line
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// UncommentLines strips one line-start comment prefix per line
+// (Notepad++ Uncomment), plus the single space CommentLines adds when
+// present. Lines without the prefix pass through untouched. An empty
+// prefix leaves the text unchanged.
+func UncommentLines(text, prefix string) string {
+	if prefix == "" {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		if strings.HasPrefix(line, prefix) {
+			line = line[len(prefix):]
+			line = strings.TrimPrefix(line, " ")
+			lines[i] = line
+		}
+	}
+	return strings.Join(lines, "\n")
+}

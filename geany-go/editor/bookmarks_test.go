@@ -108,6 +108,63 @@ func TestDocumentBookmarkCaretRoundtrip(t *testing.T) {
 	}
 }
 
+func TestBookmarkManagerInverse(t *testing.T) {
+	m := NewBookmarkManager()
+	m.InverseBookmarks(0)
+	m.InverseBookmarks(-3)
+	if len(m.BookmarkedLines()) != 0 {
+		t.Fatal("non-positive line counts must change nothing")
+	}
+	// Empty manager over three lines marks all three.
+	m.InverseBookmarks(3)
+	got := m.BookmarkedLines()
+	if len(got) != 3 || got[0] != 1 || got[1] != 2 || got[2] != 3 {
+		t.Fatalf("inverse of empty must mark 1..3: %v", got)
+	}
+	// Second inverse restores empty.
+	m.InverseBookmarks(3)
+	if len(m.BookmarkedLines()) != 0 {
+		t.Fatalf("double inverse must restore empty: %v", m.BookmarkedLines())
+	}
+	// Partial marks flip; stale marks past the count drop.
+	m.ToggleBookmark(2)
+	m.ToggleBookmark(9)
+	m.InverseBookmarks(3)
+	got = m.BookmarkedLines()
+	if len(got) != 2 || got[0] != 1 || got[1] != 3 {
+		t.Fatalf("inverse must flip 1..3 and drop stale 9: %v", got)
+	}
+}
+
+func TestDocumentInverseBookmarks(t *testing.T) {
+	// Nil document and nil backend report false and change nothing.
+	var nilDoc *Document
+	if nilDoc.InverseBookmarks() {
+		t.Fatal("nil document must report false")
+	}
+	if (&Document{}).InverseBookmarks() {
+		t.Fatal("nil backend must report false")
+	}
+	// Three-line buffer with line 2 marked flips to lines 1 and 3.
+	backend := &stubBackend{text: "a\nb\nc"}
+	doc := NewDocument(1, "t.txt", backend)
+	doc.ToggleBookmark(2)
+	if !doc.InverseBookmarks() {
+		t.Fatal("live inverse must report true")
+	}
+	if doc.HasBookmark(2) || !doc.HasBookmark(1) || !doc.HasBookmark(3) {
+		t.Fatalf("inverse must leave only lines 1 and 3: %v", doc.BookmarkedLines())
+	}
+	// Empty buffer counts one line and marks it.
+	empty := NewDocument(2, "e.txt", &stubBackend{})
+	if !empty.InverseBookmarks() {
+		t.Fatal("empty-buffer inverse must report true")
+	}
+	if got := empty.BookmarkedLines(); len(got) != 1 || got[0] != 1 {
+		t.Fatalf("empty-buffer inverse must mark line 1: %v", got)
+	}
+}
+
 func TestHiddenLinesRoundtrip(t *testing.T) {
 	m := NewHiddenLineManager()
 	m.HideLines([]int{4, 7, 0, -2})

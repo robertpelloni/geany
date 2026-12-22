@@ -79,6 +79,47 @@ func (tw *TabWidget) Count() int {
 	return len(tw.tabs)
 }
 
+// SetActiveTab parks the tab strip cursor on idx (the model half of a
+// native tab click, backing Window.SetActiveDocument). It reports an
+// error on a nil widget or an out-of-range index and changes nothing.
+func (tw *TabWidget) SetActiveTab(idx int) error {
+	if tw == nil {
+		return fmt.Errorf("nil tab widget")
+	}
+	tw.mu.Lock()
+	defer tw.mu.Unlock()
+	if idx < 0 || idx >= len(tw.tabs) {
+		return fmt.Errorf("invalid tab index: %d", idx)
+	}
+	tw.active = idx
+	return nil
+}
+
+// ActiveTab probes the tab strip cursor: -1 when no tabs exist or the
+// widget is nil, otherwise the active tab index.
+func (tw *TabWidget) ActiveTab() int {
+	if tw == nil {
+		return -1
+	}
+	tw.mu.RLock()
+	defer tw.mu.RUnlock()
+	return tw.active
+}
+
+// Titles snapshots the strip titles in order for the native renderer;
+// mutating the return never disturbs the strip. A nil widget reports
+// nil.
+func (tw *TabWidget) Titles() []string {
+	if tw == nil {
+		return nil
+	}
+	tw.mu.RLock()
+	defer tw.mu.RUnlock()
+	out := make([]string, len(tw.tabs))
+	copy(out, tw.tabs)
+	return out
+}
+
 // StatusBar represents the IDE status strip for CopperSpice/Qt4 displaying coordinates, encoding, and filetype.
 type StatusBar struct {
 	mu       sync.RWMutex

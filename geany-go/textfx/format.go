@@ -71,6 +71,40 @@ func DecodeBase64(text string) (string, error) {
 	return string(bytes), nil
 }
 
+// indentUnit is the fixed single-level indent (one tab, matching the
+// Notepad++ default). It becomes a real indentation setting when one
+// exists — same note as tabWidth in sort.go.
+const indentUnit = "\t"
+
+// IndentLines prepends one indent level to every line, empty lines
+// included, so indent/outdent round-trips exactly.
+func IndentLines(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		lines[i] = indentUnit + line
+	}
+	return strings.Join(lines, "\n")
+}
+
+// OutdentLines removes one indent level from every line: a leading tab,
+// else up to tabWidth leading spaces (so space-indented buffers outdent
+// too). Lines with no leading whitespace pass through untouched.
+func OutdentLines(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		if strings.HasPrefix(line, "\t") {
+			lines[i] = line[1:]
+			continue
+		}
+		n := 0
+		for n < tabWidth && n < len(line) && line[n] == ' ' {
+			n++
+		}
+		lines[i] = line[n:]
+	}
+	return strings.Join(lines, "\n")
+}
+
 // DateTimeStamp formats a timestamp for the Edit > Date Time insertion:
 // a sortable fixed-width "YYYY-MM-DD HH:MM:SS" stamp with exactly one
 // space, so word counts stay deterministic around insertions.

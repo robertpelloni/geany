@@ -109,6 +109,115 @@ void Application::BindGoScintilla(intptr_t fnPtr, intptr_t objPtr) {
     GeanyGo_Scintilla_Bind(static_cast<long long>(fnPtr), static_cast<long long>(objPtr));
 }
 
+void Application::SetThemeName(const std::string& name) {
+    GeanyGo_UI_SetThemeName(name.c_str());
+}
+
+std::string Application::GetThemeName() {
+    char* raw = GeanyGo_UI_GetThemeName();
+    std::string out = raw ? raw : "";
+    GeanyGo_FreeString(raw);
+    return out;
+}
+
+void Application::SetThemeStyle(const std::string& key, const std::string& fore, const std::string& back, bool bold, bool italic, int fontSize) {
+    GeanyGo_UI_SetThemeStyle(key.c_str(), fore.c_str(), back.c_str(), bold, italic, fontSize);
+}
+
+void Application::SetThemeFiletypeStyle(const std::string& filetype, const std::string& key, const std::string& fore, const std::string& back, bool bold, bool italic, int fontSize) {
+    GeanyGo_UI_SetThemeFiletypeStyle(filetype.c_str(), key.c_str(), fore.c_str(), back.c_str(), bold, italic, fontSize);
+}
+
+void Application::ResetThemeFiletype(const std::string& filetype) {
+    GeanyGo_UI_ResetThemeFiletype(filetype.c_str());
+}
+
+std::string Application::GetThemeStyleFore(const std::string& filetype, const std::string& key) {
+    char* raw = GeanyGo_UI_GetThemeStyleFore(filetype.c_str(), key.c_str());
+    std::string out = raw ? raw : "";
+    GeanyGo_FreeString(raw);
+    return out;
+}
+
+void Application::ResetTheme() {
+    GeanyGo_UI_ResetTheme();
+}
+
+int Application::CaptureSession(const std::string& theme, const std::string& frontend) {
+    return GeanyGo_Session_Capture(theme.c_str(), frontend.c_str());
+}
+
+int Application::SessionDocCount() {
+    return GeanyGo_Session_DocCount();
+}
+
+std::string Application::SessionDocPath(int index) {
+    char* raw = GeanyGo_Session_DocPath(index);
+    std::string out = raw ? raw : "";
+    GeanyGo_FreeString(raw);
+    return out;
+}
+
+int Application::ApplySessionTheme() {
+    return GeanyGo_Session_ApplyTheme();
+}
+
+int Application::SaveSession(const std::string& path) {
+    return GeanyGo_Session_Save(path.c_str());
+}
+
+int Application::LoadSession(const std::string& path) {
+    return GeanyGo_Session_Load(path.c_str());
+}
+
+int Application::ReopenSession() {
+    return GeanyGo_Session_ReopenAll();
+}
+
+int Application::ConfiguratorRowCount(const std::string& filetype) {
+    return GeanyGo_Configurator_RowCount(filetype.c_str());
+}
+
+std::string Application::ConfiguratorRowKey(const std::string& filetype, int index) {
+    char* raw = GeanyGo_Configurator_RowKey(filetype.c_str(), index);
+    std::string out = raw ? raw : "";
+    GeanyGo_FreeString(raw);
+    return out;
+}
+
+std::string Application::ConfiguratorRowFore(const std::string& filetype, int index) {
+    char* raw = GeanyGo_Configurator_RowFore(filetype.c_str(), index);
+    std::string out = raw ? raw : "";
+    GeanyGo_FreeString(raw);
+    return out;
+}
+
+std::string Application::ConfiguratorRowBack(const std::string& filetype, int index) {
+    char* raw = GeanyGo_Configurator_RowBack(filetype.c_str(), index);
+    std::string out = raw ? raw : "";
+    GeanyGo_FreeString(raw);
+    return out;
+}
+
+std::string Application::ConfiguratorRowBadge(const std::string& filetype, int index) {
+    char* raw = GeanyGo_Configurator_RowBadge(filetype.c_str(), index);
+    std::string out = raw ? raw : "";
+    GeanyGo_FreeString(raw);
+    return out;
+}
+
+bool Application::CreateProject(const std::string& name, const std::string& filename, const std::string& basePath) {
+    return GeanyGo_Project_Create(name.c_str(), filename.c_str(), basePath.c_str()) != 0;
+}
+
+bool Application::OpenProject(const std::string& filename) {
+    return GeanyGo_Project_Open(filename.c_str()) != 0;
+}
+
+void Application::CloseProject() {
+    GeanyGo_Project_Close();
+}
+
 } // namespace geany
 
 // C API Export mappings

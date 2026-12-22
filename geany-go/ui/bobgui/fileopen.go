@@ -2,22 +2,28 @@ package bobgui
 
 import (
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/geany/geany-go/editor"
 	"github.com/geany/geany-go/engine"
+	"github.com/geany/geany-go/filetypes"
 	"github.com/geany/geany-go/textfx"
 	"github.com/geany/geany-go/ui"
 )
 
 // AddFileMenu surfaces the File menu on the given menu bar with Save,
-// Save All, Reload, Close, and Close All items bound to
-// SaveActiveDocument, SaveAllDocuments, ReloadActiveDocument,
-// CloseActiveDocument, and CloseAllDocuments. The Save item's shortcut
-// label is read from the window's shared keybindings manager at build
-// time, so remapping save in the Shortcut Mapper updates what the menu
-// shows. It returns the created menu, or nil when there is no window,
-// no bar, or the bar yields an unexpected menu type.
+// Save All, Reload, Close, Close All, Close Others, Close to the
+// Left, Close to the Right, and Empty Recent Files List items bound
+// to SaveActiveDocument, SaveAllDocuments, ReloadActiveDocument,
+// CloseActiveDocument, CloseAllDocuments, CloseOtherDocuments,
+// CloseLeftDocuments, CloseRightDocuments, and ClearRecentHistory.
+// Each item's shortcut label is read from the window's shared
+// keybindings manager at build time, so remapping in the Shortcut
+// Mapper updates what the menu shows; the close-multiple and history
+// items ride unbound like the other tab-context actions. It returns
+// the created menu, or nil when there is no window, no bar, or the
+// bar yields an unexpected menu type.
 func (w *Window) AddFileMenu(bar ui.MenuBar) *Menu {
 	if w == nil || bar == nil {
 		return nil
@@ -31,11 +37,19 @@ func (w *Window) AddFileMenu(bar ui.MenuBar) *Menu {
 	reload, _ := w.Keybindings().Shortcut("reload")
 	closeDoc, _ := w.Keybindings().Shortcut("close")
 	closeAll, _ := w.Keybindings().Shortcut("close-all")
+	closeOthers, _ := w.Keybindings().Shortcut("close-others")
+	closeLeft, _ := w.Keybindings().Shortcut("close-left")
+	closeRight, _ := w.Keybindings().Shortcut("close-right")
+	clearRecent, _ := w.Keybindings().Shortcut("clear-recent-files")
 	menu.AddItem("Save", shortcut, func() { w.SaveActiveDocument() })
 	menu.AddItem("Save All", saveAll, func() { w.SaveAllDocuments() })
 	menu.AddItem("Reload", reload, func() { w.ReloadActiveDocument() })
 	menu.AddItem("Close", closeDoc, func() { w.CloseActiveDocument() })
 	menu.AddItem("Close All", closeAll, func() { w.CloseAllDocuments() })
+	menu.AddItem("Close Others", closeOthers, func() { w.CloseOtherDocuments() })
+	menu.AddItem("Close to the Left", closeLeft, func() { w.CloseLeftDocuments() })
+	menu.AddItem("Close to the Right", closeRight, func() { w.CloseRightDocuments() })
+	menu.AddItem("Empty Recent Files List", clearRecent, func() { w.ClearRecentHistory() })
 	return menu
 }
 
@@ -110,6 +124,39 @@ func (w *Window) SaveActiveDocumentAs(path string) bool {
 	if err := doc.Save(raw); err != nil {
 		return false
 	}
+	return true
+}
+
+// RenameActiveDocument implements File > Rename at the model layer: the
+// backend text is encoded exactly like SaveActiveDocument, then written
+// to path through Document.RenameTo, which removes the original file
+// and re-points the buffer at the new path. Unlike Save As it refuses
+// untitled buffers (there is no original to remove) and read-only
+// documents (like Save), and unlike Save a Copy As the buffer keeps
+// the new path afterwards. It reports whether a rename ran: with no
+// window, no document, no backend, an empty path, or an untitled buffer
+// it reports false and changes nothing; encode failures and disk errors
+// fail closed with the original intact. There is deliberately no menu
+// item for it: the destination path can only come from the native
+// rename dialog, which still needs toolkit code.
+func (w *Window) RenameActiveDocument(path string) bool {
+	if w == nil || path == "" {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil || doc.Backend == nil || doc.FileName == "" {
+		return false
+	}
+	raw, ok := encodeBackendText(doc)
+	if !ok {
+		return false
+	}
+	if err := doc.RenameTo(path, raw); err != nil {
+		return false
+	}
+	w.RefreshSummary()
+	w.RefreshSelection()
+	w.RefreshPosition()
 	return true
 }
 
@@ -190,6 +237,28 @@ func (w *Window) OpenDecodedFile(id int, path string, backend editor.Backend) (*
 	return doc, nil
 }
 
+// NewUntitledDocument opens a blank untitled buffer (File > New),
+// registering it on this window and refreshing all three readouts.
+// The backend comes from the native layer like OpenDecodedFile; a nil
+// backend still registers, since backend-less untitled docs are an
+// established state (Save misses until Save As re-points). The id
+// should be unique per window like OpenDecodedFile ids, and the new
+// tab does not steal the active tab — the native layer activates
+// through SetActiveDocument. A nil window reports nil. There is no
+// menu item: the backend can only come from the native layer, so an
+// item here would be a dead button until toolkit code supplies it.
+func (w *Window) NewUntitledDocument(id int, backend editor.Backend) *editor.Document {
+	if w == nil {
+		return nil
+	}
+	doc := editor.NewDocument(id, "", backend)
+	w.AddDocument(doc)
+	w.RefreshSummary()
+	w.RefreshSelection()
+	w.RefreshPosition()
+	return doc
+}
+
 // ReloadActiveDocument re-reads the active document's file from disk
 // (File > Reload), discarding unsaved backend edits in favor of the
 // on-disk content. It reuses Document.Open, so codec detection and the
@@ -213,6 +282,7 @@ func (w *Window) ReloadActiveDocument() bool {
 	w.RefreshSummary()
 	w.RefreshSelection()
 	w.RefreshPosition()
+	w.refreshCompareView()
 	return true
 }
 
@@ -417,6 +487,354 @@ func (w *Window) ConvertCaseSentenceActiveDocument() bool {
 		return false
 	}
 	doc.Backend.SetText(textfx.ToSentenceCase(doc.Backend.GetText()))
+	w.RefreshSummary()
+	w.RefreshSelection()
+	w.RefreshPosition()
+	return true
+}
+
+// ConvertCaseInvertActiveDocument rewrites the active buffer swapping
+// letter case (Edit > Convert to iNVERT Case) through textfx, rewriting
+// the backend text in place. It reports whether a conversion ran: with
+// no window, no document, or no backend it reports false and changes
+// nothing. A successful conversion refreshes all three readouts because
+// text, selection anchors, and caret lines may shift. Like the sort ops
+// there is no shortcut: the case rides on the menu item.
+func (w *Window) ConvertCaseInvertActiveDocument() bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil || doc.Backend == nil {
+		return false
+	}
+	doc.Backend.SetText(textfx.ToInvertCase(doc.Backend.GetText()))
+	w.RefreshSummary()
+	w.RefreshSelection()
+	w.RefreshPosition()
+	return true
+}
+
+// ConvertCaseRandomActiveDocument rewrites the active buffer with
+// randomized letter case (Edit > Convert to ranDoM Case) through textfx,
+// seeding from the live clock so repeated menu hits vary. It reports
+// whether a conversion ran: with no window, no document, or no backend
+// it reports false and changes nothing. A successful conversion
+// refreshes all three readouts because text, selection anchors, and
+// caret lines may shift. Like the sort ops there is no shortcut: the
+// case rides on the menu item.
+func (w *Window) ConvertCaseRandomActiveDocument() bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil || doc.Backend == nil {
+		return false
+	}
+	doc.Backend.SetText(textfx.ToRandomCase(doc.Backend.GetText(), time.Now().UnixNano()))
+	w.RefreshSummary()
+	w.RefreshSelection()
+	w.RefreshPosition()
+	return true
+}
+
+// IndentActiveDocument indents every line of the active buffer by one
+// level (Edit > Indent Lines) through textfx, rewriting the backend
+// text in place. It reports whether an indent ran: with no window, no
+// document, or no backend it reports false and changes nothing. A
+// successful indent refreshes all three readouts because text,
+// selection anchors, and caret lines may shift. Like the sort ops
+// there is no shortcut: the action rides on the menu item.
+func (w *Window) IndentActiveDocument() bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil || doc.Backend == nil {
+		return false
+	}
+	doc.Backend.SetText(textfx.IndentLines(doc.Backend.GetText()))
+	w.RefreshSummary()
+	w.RefreshSelection()
+	w.RefreshPosition()
+	return true
+}
+
+// OutdentActiveDocument removes one indent level from every line of the
+// active buffer (Edit > Outdent Lines) through textfx, rewriting the
+// backend text in place. It reports whether an outdent ran: with no
+// window, no document, or no backend it reports false and changes
+// nothing. A successful outdent refreshes all three readouts because
+// text, selection anchors, and caret lines may shift. Like the sort ops
+// there is no shortcut: the action rides on the menu item.
+func (w *Window) OutdentActiveDocument() bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil || doc.Backend == nil {
+		return false
+	}
+	doc.Backend.SetText(textfx.OutdentLines(doc.Backend.GetText()))
+	w.RefreshSummary()
+	w.RefreshSelection()
+	w.RefreshPosition()
+	return true
+}
+
+// commentPrefix resolves the active document's line-comment prefix from
+// the filetype registry ("//" for C/Go, "#" for Python/Make), or ""
+// when nothing usable is open or the type defines no comment syntax —
+// callers fail closed on "" so unknown filetypes never rewrite text.
+func (w *Window) commentPrefix() string {
+	if w == nil {
+		return ""
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil || doc.FileName == "" {
+		return ""
+	}
+	ft := filetypes.NewManager().DetectType(doc.FileName)
+	if ft == nil {
+		return ""
+	}
+	return ft.Comments
+}
+
+// CommentActiveDocument comments every non-blank line of the active
+// buffer (Edit > Comment Lines) with the filetype prefix through
+// textfx, rewriting the backend text in place. It reports whether a
+// comment ran: with no window, no document, no backend, or no known
+// comment syntax it reports false and changes nothing. A successful
+// comment refreshes all three readouts because text, selection
+// anchors, and caret lines may shift. Like the sort ops there is no
+// shortcut: the action rides on the menu item.
+func (w *Window) CommentActiveDocument() bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil || doc.Backend == nil {
+		return false
+	}
+	prefix := w.commentPrefix()
+	if prefix == "" {
+		return false
+	}
+	doc.Backend.SetText(textfx.CommentLines(doc.Backend.GetText(), prefix))
+	w.RefreshSummary()
+	w.RefreshSelection()
+	w.RefreshPosition()
+	return true
+}
+
+// UncommentActiveDocument strips one line-start comment prefix per
+// line of the active buffer (Edit > Uncomment Lines) through textfx,
+// rewriting the backend text in place. It reports whether an uncomment
+// ran: with no window, no document, no backend, or no known comment
+// syntax it reports false and changes nothing. A successful uncomment
+// refreshes all three readouts because text, selection anchors, and
+// caret lines may shift. Like the sort ops there is no shortcut: the
+// action rides on the menu item.
+func (w *Window) UncommentActiveDocument() bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil || doc.Backend == nil {
+		return false
+	}
+	prefix := w.commentPrefix()
+	if prefix == "" {
+		return false
+	}
+	doc.Backend.SetText(textfx.UncommentLines(doc.Backend.GetText(), prefix))
+	w.RefreshSummary()
+	w.RefreshSelection()
+	w.RefreshPosition()
+	return true
+}
+
+// ClipboardText returns the window's in-memory clipboard content and
+// whether anything was ever copied (Edit > Copy to Clipboard probe).
+// A nil window or an untouched clipboard reports ("", false).
+func (w *Window) ClipboardText() (string, bool) {
+	if w == nil || !w.hasClipboard {
+		return "", false
+	}
+	return w.clipboard, true
+}
+
+// CopyFullPathActiveDocument copies the active document's full file
+// path (Edit > Copy Full Path) into the window's in-memory clipboard.
+// It reports whether a copy ran: with no window, no document, or an
+// untitled buffer it reports false and leaves the clipboard untouched
+// so a prior copy survives a miss. Path copies need no backend text,
+// so backend-less documents with a path still copy. Nothing refreshes
+// since no backend text changes.
+func (w *Window) CopyFullPathActiveDocument() bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil || doc.FileName == "" {
+		return false
+	}
+	w.clipboard = doc.FileName
+	w.hasClipboard = true
+	return true
+}
+
+// CopyFilenameActiveDocument copies the active document's file name
+// (Edit > Copy Filename) into the window's in-memory clipboard. Miss
+// semantics match CopyFullPathActiveDocument: no window, no document,
+// or an untitled buffer reports false with the clipboard untouched.
+func (w *Window) CopyFilenameActiveDocument() bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil || doc.FileName == "" {
+		return false
+	}
+	w.clipboard = filepath.Base(doc.FileName)
+	w.hasClipboard = true
+	return true
+}
+
+// CopyDirectoryPathActiveDocument copies the active document's
+// directory path (Edit > Copy Directory Path) into the window's
+// in-memory clipboard. Miss semantics match CopyFullPathActiveDocument.
+func (w *Window) CopyDirectoryPathActiveDocument() bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil || doc.FileName == "" {
+		return false
+	}
+	w.clipboard = filepath.Dir(doc.FileName)
+	w.hasClipboard = true
+	return true
+}
+
+// PasteSpecialActiveDocument pastes the window clipboard Base64-decoded
+// at the caret (Edit > Paste Special (Base64)), splicing via
+// Get/SetText on the established whole-buffer route since the Backend
+// doubles expose no InsertText. The caret clamps into the buffer and
+// parks after the inserted text. It reports whether a paste ran: with
+// no window, no document, no backend, an empty clipboard, or clipboard
+// content that is not valid Base64 it reports false and changes
+// nothing — invalid content fails closed with the clipboard preserved.
+// A successful paste refreshes all three readouts.
+func (w *Window) PasteSpecialActiveDocument() bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil || doc.Backend == nil || !w.hasClipboard {
+		return false
+	}
+	decoded, err := textfx.DecodeBase64(w.clipboard)
+	if err != nil {
+		return false
+	}
+	text := doc.Backend.GetText()
+	pos := doc.Backend.GetCursorPos()
+	if pos < 0 {
+		pos = 0
+	}
+	if pos > len(text) {
+		pos = len(text)
+	}
+	doc.Backend.SetText(text[:pos] + decoded + text[pos:])
+	doc.Backend.SetCursorPos(pos + len(decoded))
+	w.RefreshSummary()
+	w.RefreshSelection()
+	w.RefreshPosition()
+	return true
+}
+
+// CopySelectionToClipboard copies the active selection into the
+// window's in-memory clipboard (Edit > Copy Selection), replacing any
+// prior content. The selection normalizes reversed anchors, mirroring
+// DeleteSelection. It reports whether a copy ran: with no window, no
+// document, no backend, or an empty selection it reports false and
+// leaves any prior clipboard untouched.
+func (w *Window) CopySelectionToClipboard() bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil || doc.Backend == nil {
+		return false
+	}
+	start, end := doc.Backend.GetSelection()
+	if start == end {
+		return false
+	}
+	if start > end {
+		start, end = end, start
+	}
+	w.clipboard = doc.Backend.GetTextRange(start, end)
+	w.hasClipboard = true
+	return true
+}
+
+// CutSelectionToClipboard copies the active selection into the
+// window's in-memory clipboard and removes it (Edit > Cut Selection).
+// Miss semantics match CopySelectionToClipboard; a successful cut
+// refreshes all three readouts with the caret collapsed at the span
+// start by Document.DeleteSelection.
+func (w *Window) CutSelectionToClipboard() bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil || doc.Backend == nil {
+		return false
+	}
+	start, end := doc.Backend.GetSelection()
+	if start == end {
+		return false
+	}
+	if start > end {
+		start, end = end, start
+	}
+	w.clipboard = doc.Backend.GetTextRange(start, end)
+	w.hasClipboard = true
+	doc.DeleteSelection()
+	w.RefreshSummary()
+	w.RefreshSelection()
+	w.RefreshPosition()
+	return true
+}
+
+// PasteFromClipboard splices the window clipboard verbatim at the
+// caret (Edit > Paste from Clipboard), unlike Paste Special which
+// Base64-decodes first. The splice follows the established
+// whole-buffer Get/SetText route with caret clamping and parking. It
+// reports whether a paste ran: with no window, no document, no
+// backend, no clipboard, or an empty clipboard it reports false and
+// changes nothing. A successful paste refreshes all three readouts.
+func (w *Window) PasteFromClipboard() bool {
+	if w == nil {
+		return false
+	}
+	doc := w.GetActiveDocument()
+	if doc == nil || doc.Backend == nil || !w.hasClipboard || w.clipboard == "" {
+		return false
+	}
+	text := doc.Backend.GetText()
+	pos := doc.Backend.GetCursorPos()
+	if pos < 0 {
+		pos = 0
+	}
+	if pos > len(text) {
+		pos = len(text)
+	}
+	doc.Backend.SetText(text[:pos] + w.clipboard + text[pos:])
+	doc.Backend.SetCursorPos(pos + len(w.clipboard))
 	w.RefreshSummary()
 	w.RefreshSelection()
 	w.RefreshPosition()
@@ -841,10 +1259,13 @@ func (w *Window) AddEOLConversionMenu(bar ui.MenuBar) *Menu {
 }
 
 // AddEditMenu surfaces the single unified Edit menu on the given menu
-// bar: Select All, Delete Selection, the three EOL conversion targets,
+// bar: Select All, Delete Selection, Begin/End Select, the three EOL conversion targets,
 // Sort Lines Ascending/Descending, Trim Trailing/Leading Whitespace,
 // Remove Blank/Duplicate Lines, Convert to UPPERCASE/lowercase,
-// Convert to Proper/Sentence case, Encode/Decode Base64, Duplicate
+// Convert to Proper/Sentence/Invert/Random case, Indent/Outdent Lines,
+// Comment/Uncomment Lines, Copy Full Path/Filename/Directory Path,
+// Paste Special (Base64), Copy Selection, Cut Selection, Paste from
+// Clipboard, Encode/Decode Base64, Duplicate
 // Line, Join Lines, Reverse Line Order, Move Line Up/Down, EOL to
 // Space / Space to EOL, Delete Line, TAB to Space / Space to TAB,
 // Split Lines, Date Time, and Set/Clear Read-Only.
@@ -863,6 +1284,8 @@ func (w *Window) AddEditMenu(bar ui.MenuBar) *Menu {
 	}
 	menu.AddItem("Select All", "", func() { w.SelectAllActiveDocument() })
 	menu.AddItem("Delete Selection", "", func() { w.DeleteSelectionActiveDocument() })
+	menu.AddItem("Begin Select", "", func() { w.BeginSelectActiveDocument() })
+	menu.AddItem("End Select", "", func() { w.EndSelectActiveDocument() })
 	menu.AddItem("Convert to Windows (CRLF)", "", func() { w.ConvertActiveLineEndings(engine.LineEndingCRLF) })
 	menu.AddItem("Convert to Unix (LF)", "", func() { w.ConvertActiveLineEndings(engine.LineEndingLF) })
 	menu.AddItem("Convert to old Mac (CR)", "", func() { w.ConvertActiveLineEndings(engine.LineEndingCR) })
@@ -876,6 +1299,19 @@ func (w *Window) AddEditMenu(bar ui.MenuBar) *Menu {
 	menu.AddItem("Remove Duplicate Lines", "", func() { w.RemoveDuplicateLinesActiveDocument() })
 	menu.AddItem("Convert to Proper Case", "", func() { w.ConvertCaseProperActiveDocument() })
 	menu.AddItem("Convert to Sentence case", "", func() { w.ConvertCaseSentenceActiveDocument() })
+	menu.AddItem("Convert to iNVERT Case", "", func() { w.ConvertCaseInvertActiveDocument() })
+	menu.AddItem("Convert to ranDoM Case", "", func() { w.ConvertCaseRandomActiveDocument() })
+	menu.AddItem("Indent Lines", "", func() { w.IndentActiveDocument() })
+	menu.AddItem("Outdent Lines", "", func() { w.OutdentActiveDocument() })
+	menu.AddItem("Comment Lines", "", func() { w.CommentActiveDocument() })
+	menu.AddItem("Uncomment Lines", "", func() { w.UncommentActiveDocument() })
+	menu.AddItem("Copy Full Path", "", func() { w.CopyFullPathActiveDocument() })
+	menu.AddItem("Copy Filename", "", func() { w.CopyFilenameActiveDocument() })
+	menu.AddItem("Copy Directory Path", "", func() { w.CopyDirectoryPathActiveDocument() })
+	menu.AddItem("Paste Special (Base64)", "", func() { w.PasteSpecialActiveDocument() })
+	menu.AddItem("Copy Selection", "", func() { w.CopySelectionToClipboard() })
+	menu.AddItem("Cut Selection", "", func() { w.CutSelectionToClipboard() })
+	menu.AddItem("Paste from Clipboard", "", func() { w.PasteFromClipboard() })
 	menu.AddItem("Encode Base64", "", func() { w.Base64EncodeActiveDocument() })
 	menu.AddItem("Decode Base64", "", func() { w.Base64DecodeActiveDocument() })
 	menu.AddItem("Duplicate Line", "", func() { w.DuplicateLineActiveDocument() })

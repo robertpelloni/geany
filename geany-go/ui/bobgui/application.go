@@ -199,6 +199,7 @@ func (w *Window) SetActiveDocument(index int) bool {
 		return false
 	}
 	w.activeDoc = index
+	w.SyncTabsWithDocuments()
 	w.RefreshSummary()
 	w.RefreshSelection()
 	w.RefreshPosition()

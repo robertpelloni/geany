@@ -50,6 +50,7 @@ func DefaultBindings() []Binding {
 		{Action: "compare-documents", Label: "Compare Documents", Shortcut: "Alt+D", Default: "Alt+D"},
 		{Action: "compare-next-change", Label: "Next Difference", Shortcut: "", Default: ""},
 		{Action: "compare-prev-change", Label: "Previous Difference", Shortcut: "", Default: ""},
+		{Action: "clear-compare", Label: "Clear Active Compare", Shortcut: "", Default: ""},
 		{Action: "toggle-bookmark", Label: "Toggle Bookmark", Shortcut: "Ctrl+F2", Default: "Ctrl+F2"},
 		{Action: "next-bookmark", Label: "Next Bookmark", Shortcut: "F2", Default: "F2"},
 		{Action: "prev-bookmark", Label: "Previous Bookmark", Shortcut: "Shift+F2", Default: "Shift+F2"},
@@ -77,6 +78,10 @@ func DefaultBindings() []Binding {
 		{Action: "reload", Label: "Reload from Disk", Shortcut: "", Default: ""},
 		{Action: "replace-all", Label: "Replace All", Shortcut: "", Default: ""},
 		{Action: "close-all", Label: "Close All", Shortcut: "", Default: ""},
+		{Action: "close-others", Label: "Close Others", Shortcut: "", Default: ""},
+		{Action: "close-left", Label: "Close to the Left", Shortcut: "", Default: ""},
+		{Action: "close-right", Label: "Close to the Right", Shortcut: "", Default: ""},
+		{Action: "clear-recent-files", Label: "Empty Recent Files List", Shortcut: "", Default: ""},
 		{Action: "inverse-bookmark", Label: "Inverse Bookmark", Shortcut: "", Default: ""},
 		{Action: "synchronize-scrolling", Label: "Synchronize Scrolling", Shortcut: "", Default: ""},
 		{Action: "next-tab", Label: "Next Tab", Shortcut: "Ctrl+Tab", Default: "Ctrl+Tab"},
@@ -84,6 +89,7 @@ func DefaultBindings() []Binding {
 		{Action: "start-macro-recording", Label: "Start Recording", Shortcut: "Ctrl+Shift+R", Default: "Ctrl+Shift+R"},
 		{Action: "stop-macro-recording", Label: "Stop Recording", Shortcut: "", Default: ""},
 		{Action: "play-macro", Label: "Playback", Shortcut: "Ctrl+Shift+P", Default: "Ctrl+Shift+P"},
+		{Action: "hex-view", Label: "Open Hex View", Shortcut: "", Default: ""},
 	}
 }
 

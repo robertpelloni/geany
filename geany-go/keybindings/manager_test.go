@@ -90,6 +90,10 @@ func TestManagerNewActionDefaults(t *testing.T) {
 		{"reload", ""},
 		{"replace-all", ""},
 		{"close-all", ""},
+		{"close-others", ""},
+		{"close-left", ""},
+		{"close-right", ""},
+		{"clear-recent-files", ""},
 		{"goto-matching-brace", "CTRL+B"},
 		{"find-next-selected", "CTRL+F3"},
 		{"find-prev-selected", "CTRL+SHIFT+F3"},
@@ -120,9 +124,11 @@ func TestManagerNewActionDefaults(t *testing.T) {
 		{"inverse-bookmark", ""},
 		{"compare-next-change", ""},
 		{"compare-prev-change", ""},
+		{"clear-compare", ""},
 		{"synchronize-scrolling", ""},
 		{"next-tab", "CTRL+TAB"},
 		{"previous-tab", "CTRL+SHIFT+TAB"},
+		{"hex-view", ""},
 	} {
 		if got, ok := m.Shortcut(tc.action); !ok || got != tc.want {
 			t.Fatalf("Shortcut(%q) = %q, %v; want %q", tc.action, got, ok, tc.want)

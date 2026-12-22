@@ -61,4 +61,14 @@ func TestFindDialogSubmitHistory(t *testing.T) {
 	if d.Pattern != "re.*" || d.History()[0] != "re.*" {
 		t.Fatalf("pattern and history must track: %q %v", d.Pattern, d.History())
 	}
+	// Directory and extension filter ride along as plain dialog state.
+	if d.Directory != "" || d.Extensions != nil {
+		t.Fatalf("fresh dialog must have no directory or filter: %q %v", d.Directory, d.Extensions)
+	}
+	d.Directory = "/root"
+	d.Extensions = []string{".go", ".md"}
+	d.SubmitPattern("x")
+	if d.Directory != "/root" || len(d.Extensions) != 2 {
+		t.Fatalf("submits must not touch directory or filter: %q %v", d.Directory, d.Extensions)
+	}
 }

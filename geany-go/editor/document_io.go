@@ -3,6 +3,7 @@ package editor
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/geany/geany-go/engine"
 )
@@ -79,6 +80,51 @@ func (d *Document) Save(content []byte) error {
 		return fmt.Errorf("failed to write file: %v", err)
 	}
 
+	d.Changed = false
+	return nil
+}
+
+// RenameTo implements Notepad++ File > Rename: it writes content to
+// newPath with the document's BOM rules (like Save), removes the
+// original file, and re-points FileName/BaseName at the new path with
+// a clean Changed state, so the buffer follows the rename. Renaming
+// onto the current path is a truthful no-op. Untitled documents, empty
+// destinations, and read-only documents fail closed with nothing
+// written, nothing removed, and document state untouched; so does a
+// failed write (the original is only removed after the new copy
+// lands). A failed removal after a successful write reports the error
+// with the document left on the original path.
+func (d *Document) RenameTo(newPath string, content []byte) error {
+	if d.ReadOnly {
+		return fmt.Errorf("cannot rename read-only document")
+	}
+	if d.FileName == "" {
+		return fmt.Errorf("cannot rename untitled document")
+	}
+	if newPath == "" {
+		return fmt.Errorf("cannot rename to an empty path")
+	}
+	if newPath == d.FileName {
+		return nil
+	}
+	out := content
+	if d.HasBOM {
+		if mark := bomForEncoding(d.Encoding); mark != nil {
+			combined := make([]byte, 0, len(mark)+len(content))
+			combined = append(combined, mark...)
+			combined = append(combined, content...)
+			out = combined
+		}
+	}
+	old := d.FileName
+	if err := os.WriteFile(newPath, out, 0644); err != nil {
+		return fmt.Errorf("failed to write renamed file: %v", err)
+	}
+	if err := os.Remove(old); err != nil {
+		return fmt.Errorf("renamed copy written but original remains: %v", err)
+	}
+	d.FileName = newPath
+	d.BaseName = filepath.Base(newPath)
 	d.Changed = false
 	return nil
 }

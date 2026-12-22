@@ -21,23 +21,63 @@ func (w *Window) RecentFiles() *editor.RecentFiles {
 	return w.recent
 }
 
+// ClearRecentHistory empties the window's recent-files history (File >
+// Empty Recent Files List, Notepad++ parity). It reports whether any
+// entry was dropped: a nil window reports false, and an already-empty
+// history reports false with nothing changed.
+func (w *Window) ClearRecentHistory() bool {
+	if w == nil {
+		return false
+	}
+	history := w.RecentFiles()
+	if history.Len() == 0 {
+		return false
+	}
+	history.Clear()
+	return true
+}
+
+// clampActiveDocument folds a stale active tab index back onto the
+// first document. Only the close ops mutate the doc list, and each
+// one normalizes afterwards, so a stale index only arises if docs
+// were touched behind the window's back; clamping keeps the close
+// family total instead of panicking. Readers (GetActiveDocument,
+// ActiveDocumentIndex) clamp without writing.
+func (w *Window) clampActiveDocument() {
+	if w.activeDoc < 0 || w.activeDoc >= len(w.docs) {
+		w.activeDoc = 0
+	}
+}
+
 // CloseActiveDocument closes the active document (File > Close) and
 // records its path in the window's recent history via TrackClose, so
 // untitled buffers leave no entry while real files become restorable.
-// The next document becomes active and both readouts refresh to
-// the new state (zeros when nothing remains). It reports whether a
-// close ran: a nil window or an empty window closes nothing. Tab-widget
-// removal still needs native toolkit calls and is left to that layer.
+// The document sliding into the active index becomes active and all
+// three readouts refresh to the new state (zeros when nothing
+// remains). It reports whether a close ran: a nil window or an empty
+// window closes nothing. The tab strip syncs through
+// SyncTabsWithDocuments; only native rendering needs toolkit calls.
 func (w *Window) CloseActiveDocument() bool {
 	if w == nil || len(w.docs) == 0 {
 		return false
 	}
-	closed := w.docs[0]
-	w.docs = append([]*editor.Document(nil), w.docs[1:]...)
+	w.clampActiveDocument()
+	closed := w.docs[w.activeDoc]
+	kept := make([]*editor.Document, 0, len(w.docs)-1)
+	kept = append(kept, w.docs[:w.activeDoc]...)
+	kept = append(kept, w.docs[w.activeDoc+1:]...)
 	closed.TrackClose(w.RecentFiles())
+	w.docs = kept
+	if len(w.docs) == 0 {
+		w.activeDoc = 0
+	} else if w.activeDoc >= len(w.docs) {
+		w.activeDoc = len(w.docs) - 1
+	}
+	w.SyncTabsWithDocuments()
 	w.RefreshSummary()
 	w.RefreshSelection()
 	w.RefreshPosition()
+	w.refreshCompareView()
 	return true
 }
 
@@ -64,8 +104,8 @@ func (w *Window) ReopenLastClosed(id int, backend editor.Backend) (*editor.Docum
 // refreshing both readouts to zeros. It returns the tracked
 // paths in close order so callers can confirm what entered history;
 // untitled buffers close silently and contribute nothing. A nil window
-// or an empty window reports nil. Tab-widget removal still needs native
-// toolkit calls and is left to that layer.
+// or an empty window reports nil. The tab strip syncs through
+// SyncTabsWithDocuments; only native rendering needs toolkit calls.
 func (w *Window) CloseAllDocuments() []string {
 	if w == nil || len(w.docs) == 0 {
 		return nil
@@ -81,29 +121,71 @@ func (w *Window) CloseAllDocuments() []string {
 		doc.TrackClose(w.RecentFiles())
 	}
 	w.docs = nil
+	w.activeDoc = 0
+	w.SyncTabsWithDocuments()
 	w.RefreshSummary()
 	w.RefreshSelection()
 	w.RefreshPosition()
+	w.refreshCompareView()
 	return closed
 }
 
 // CloseOtherDocuments closes every document except the active one
 // ("Close All BUT This"), recording each real closed path in the
 // window's recent history in doc order — so the last document becomes
-// the history head — and refreshing both readouts on the document that
-// stays open. It returns the tracked paths in close order;
-// untitled buffers close silently and contribute nothing. A nil window,
-// an empty window, or a single-document window reports nil.
-// Tab-widget removal still needs native toolkit calls and is left to
-// that layer.
+// the history head — and refreshing all three readouts on the document
+// that stays open. File > Close Others invokes it with a live mapper
+// label. It returns the tracked paths in close order; untitled buffers
+// close silently and contribute nothing. A nil window, an empty window,
+// or a single-document window reports nil. The tab strip syncs through
+// SyncTabsWithDocuments; only native rendering needs toolkit calls.
 func (w *Window) CloseOtherDocuments() []string {
 	if w == nil || len(w.docs) <= 1 {
 		return nil
 	}
-	active := w.docs[0]
+	w.clampActiveDocument()
+	active := w.docs[w.activeDoc]
 	var closed []string
-	kept := []*editor.Document{active}
-	for _, doc := range w.docs[1:] {
+	for i, doc := range w.docs {
+		if i == w.activeDoc || doc == nil {
+			continue
+		}
+		if doc.FileName != "" {
+			closed = append(closed, doc.FileName)
+		}
+		doc.TrackClose(w.RecentFiles())
+	}
+	w.docs = []*editor.Document{active}
+	w.activeDoc = 0
+	w.SyncTabsWithDocuments()
+	w.RefreshSummary()
+	w.RefreshSelection()
+	w.RefreshPosition()
+	w.refreshCompareView()
+	return closed
+}
+
+// CloseLeftDocuments closes every document left of the active tab
+// ("Close All to the Left"), recording each real closed path in the
+// window's recent history in doc order — so the last closed path
+// becomes the history head — and refreshing all three readouts on
+// the survivors. It returns the tracked paths in close order;
+// untitled buffers close silently and contribute nothing. The active
+// tab re-bases to index 0 since only left-side tabs left. A nil
+// window, an empty window, a single-document window, or an active
+// first tab reports nil. File > Close to the Left invokes it with a
+// live mapper label. The tab strip syncs through SyncTabsWithDocuments;
+// only native rendering needs toolkit calls.
+func (w *Window) CloseLeftDocuments() []string {
+	if w == nil || len(w.docs) <= 1 {
+		return nil
+	}
+	w.clampActiveDocument()
+	if w.activeDoc == 0 {
+		return nil
+	}
+	var closed []string
+	for _, doc := range w.docs[:w.activeDoc] {
 		if doc == nil {
 			continue
 		}
@@ -112,10 +194,55 @@ func (w *Window) CloseOtherDocuments() []string {
 		}
 		doc.TrackClose(w.RecentFiles())
 	}
+	kept := make([]*editor.Document, 0, len(w.docs)-w.activeDoc)
+	kept = append(kept, w.docs[w.activeDoc:]...)
 	w.docs = kept
+	w.activeDoc = 0
+	w.SyncTabsWithDocuments()
 	w.RefreshSummary()
 	w.RefreshSelection()
 	w.RefreshPosition()
+	w.refreshCompareView()
+	return closed
+}
+
+// CloseRightDocuments closes every document right of the active tab
+// ("Close All to the Right"), recording each real closed path in the
+// window's recent history in doc order — so the last closed path
+// becomes the history head — and refreshing all three readouts on
+// the survivors. It returns the tracked paths in close order;
+// untitled buffers close silently and contribute nothing. Survivor
+// indices below the active tab never move, so the active index
+// stands. A nil window, an empty window, a single-document window,
+// or an active last tab reports nil. File > Close to the Right invokes
+// it with a live mapper label. The tab strip syncs through
+// SyncTabsWithDocuments; only native rendering needs toolkit calls.
+func (w *Window) CloseRightDocuments() []string {
+	if w == nil || len(w.docs) <= 1 {
+		return nil
+	}
+	w.clampActiveDocument()
+	if w.activeDoc >= len(w.docs)-1 {
+		return nil
+	}
+	var closed []string
+	for _, doc := range w.docs[w.activeDoc+1:] {
+		if doc == nil {
+			continue
+		}
+		if doc.FileName != "" {
+			closed = append(closed, doc.FileName)
+		}
+		doc.TrackClose(w.RecentFiles())
+	}
+	kept := make([]*editor.Document, 0, w.activeDoc+1)
+	kept = append(kept, w.docs[:w.activeDoc+1]...)
+	w.docs = kept
+	w.SyncTabsWithDocuments()
+	w.RefreshSummary()
+	w.RefreshSelection()
+	w.RefreshPosition()
+	w.refreshCompareView()
 	return closed
 }
 

@@ -139,7 +139,8 @@ func (w *Window) FindPreviousSelectedFromDialog() bool {
 // Inverse Bookmark bound straight to the window ops, Find in
 // Files bound to the dialog-backed delegate, Compare Documents
 // bound straight to the active-vs-next diff op with Next/Previous
-// Difference stepping the view cursor over its changes. Every item reads
+// Difference stepping the view cursor over its changes and Clear
+// Active Compare closing the pane. Every item reads
 // its
 // label from the window's
 // shared keybindings manager at build time, so remapping a shortcut
@@ -174,6 +175,7 @@ func (w *Window) AddSearchMenu(bar ui.MenuBar) *Menu {
 	compare, _ := w.Keybindings().Shortcut("compare-documents")
 	nextDiff, _ := w.Keybindings().Shortcut("compare-next-change")
 	prevDiff, _ := w.Keybindings().Shortcut("compare-prev-change")
+	clearCompare, _ := w.Keybindings().Shortcut("clear-compare")
 	menu.AddItem("Find Next", findNext, func() { w.FindNextFromDialog() })
 	menu.AddItem("Find Previous", findPrev, func() { w.FindPreviousFromDialog() })
 	menu.AddItem("Replace All", replaceAll, func() { w.ReplaceAllFromDialog() })
@@ -194,5 +196,6 @@ func (w *Window) AddSearchMenu(bar ui.MenuBar) *Menu {
 	menu.AddItem("Compare Documents", compare, func() { w.ShowCompareDocuments() })
 	menu.AddItem("Next Difference", nextDiff, func() { w.NextCompareDifference() })
 	menu.AddItem("Previous Difference", prevDiff, func() { w.PreviousCompareDifference() })
+	menu.AddItem("Clear Active Compare", clearCompare, func() { w.HideCompareDocuments() })
 	return menu
 }

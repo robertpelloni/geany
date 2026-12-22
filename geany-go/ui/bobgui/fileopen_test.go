@@ -104,18 +104,56 @@ func TestOpenDecodedFileRoundtrip(t *testing.T) {
 	}
 }
 
+func TestNewUntitledDocument(t *testing.T) {
+	// Nil window registers nothing.
+	var nilWindow *Window
+	if doc := nilWindow.NewUntitledDocument(1, &textBackend{}); doc != nil {
+		t.Fatalf("nil window must register nothing: %+v", doc)
+	}
+	// Untitled doc registers with an empty path and a live summary.
+	w := NewWindow()
+	doc := w.NewUntitledDocument(1, &textBackend{text: "hi"})
+	if doc == nil || doc.FileName != "" || doc.ID != 1 {
+		t.Fatalf("new doc wrong: %+v", doc)
+	}
+	if got := w.GetActiveDocument(); got != doc {
+		t.Fatalf("fresh window must probe the new doc: %+v", got)
+	}
+	if text := w.statusBar.SummaryText(); text != "Words 1, Chars 2" {
+		t.Fatalf("new doc must refresh the summary: %q", text)
+	}
+	// Nil backend registers a backend-less doc; Save misses until
+	// Save As re-points.
+	w2 := NewWindow()
+	doc2 := w2.NewUntitledDocument(2, nil)
+	if doc2 == nil || doc2.Backend != nil {
+		t.Fatal("nil backend must register a backend-less doc")
+	}
+	if w2.SaveActiveDocument() {
+		t.Fatal("untitled save must miss")
+	}
+	// A second new doc appends without stealing the active tab.
+	doc3 := w.NewUntitledDocument(3, &textBackend{})
+	if doc3 == nil || len(w.docs) != 2 {
+		t.Fatalf("second new must append: %d docs", len(w.docs))
+	}
+	if got := w.GetActiveDocument(); got != doc {
+		t.Fatal("new must not steal the active tab")
+	}
+}
+
 func TestEOLConversionMenu(t *testing.T) {
 	w := NewWindow()
 	menu := w.AddEOLConversionMenu(&MenuBar{})
 	if menu == nil {
 		t.Fatal("menu must be created")
 	}
-	if got := len(menu.Items()); got != 31 {
-		t.Fatalf("items = %d, want unified Edit menu of 31", got)
+	if got := len(menu.Items()); got != 46 {
+		t.Fatalf("items = %d, want unified Edit menu of 46", got)
 	}
 	// Menu actions execute truthfully on an empty window: they run and
 	// safely report nothing to convert/select/delete/sort/trim/case.
-	for _, title := range []string{"Select All", "Delete Selection", "Convert to Windows (CRLF)", "Convert to Unix (LF)", "Convert to old Mac (CR)", "Sort Lines Ascending", "Sort Lines Descending", "Trim Trailing Whitespace", "Remove Blank Lines", "Convert to UPPERCASE", "Convert to lowercase", "Trim Leading Whitespace", "Remove Duplicate Lines", "Convert to Proper Case", "Convert to Sentence case", "Encode Base64", "Decode Base64", "Duplicate Line", "Join Lines", "Reverse Line Order", "Move Line Up", "Move Line Down", "EOL to Space", "Space to EOL", "Delete Line", "TAB to Space", "Space to TAB", "Split Lines", "Date Time", "Set Read-Only", "Clear Read-Only"} {
+	for _, title := range []string{"Select All", "Delete Selection", "Begin Select", "End Select", "Convert to Windows (CRLF)", "Convert to Unix (LF)", "Convert to old Mac (CR)", "Sort Lines Ascending", "Sort Lines Descending", "Trim Trailing Whitespace", "Remove Blank Lines", "Convert to UPPERCASE", "Convert to lowercase", "Trim Leading Whitespace", "Remove Duplicate Lines", "Convert to Proper Case", "Convert to Sentence case", "Convert to iNVERT Case", "Convert to ranDoM Case", "Indent Lines", "Outdent Lines", "Comment Lines", "Uncomment Lines", "Copy Full Path", "Copy Filename", "Copy Directory Path", "Paste Special (Base64)", "Copy Selection", "Cut Selection", "Paste from Clipboard", "Encode Base64", "Decode Base64", "Duplicate Line", "Join Lines", "Reverse Line Order", "Move Line Up", "Move Line Down", "EOL to Space", "Space to EOL", "Delete Line", "TAB to Space", "Space to TAB", "Split Lines", "Date Time", "Set Read-Only", "Clear Read-Only"} {
 		if !menu.Invoke(title) {
 			t.Fatalf("Invoke(%q) must run its action", title)
 		}
@@ -150,6 +188,82 @@ func TestEOLConversionMenu(t *testing.T) {
 	}
 	if w.AddEOLConversionMenu(nil) != nil {
 		t.Fatal("nil bar must yield no menu")
+	}
+}
+
+func TestSelectionClipboardOperations(t *testing.T) {
+	// Nil, empty, and backend-less windows move no selection text.
+	var nilWindow *Window
+	if nilWindow.CopySelectionToClipboard() || nilWindow.CutSelectionToClipboard() || nilWindow.PasteFromClipboard() {
+		t.Fatal("nil window must report no clipboard op")
+	}
+	w := NewWindow()
+	if w.CopySelectionToClipboard() || w.CutSelectionToClipboard() || w.PasteFromClipboard() {
+		t.Fatal("empty window must report no clipboard op")
+	}
+	w.AddDocument(editor.NewDocument(1, "u.txt", nil))
+	if w.CopySelectionToClipboard() || w.CutSelectionToClipboard() || w.PasteFromClipboard() {
+		t.Fatal("backend-less window must report no clipboard op")
+	}
+	// Empty selections copy and cut nothing, leaving any clipboard intact.
+	v := NewWindow()
+	backend := &textBackend{text: "ab cd"}
+	v.AddDocument(editor.NewDocument(1, "t.txt", backend))
+	if v.CopySelectionToClipboard() || v.CutSelectionToClipboard() {
+		t.Fatal("empty selection must copy and cut nothing")
+	}
+	if v.PasteFromClipboard() {
+		t.Fatal("empty clipboard must paste nothing")
+	}
+	if backend.text != "ab cd" {
+		t.Fatalf("missed ops must leave text untouched: %q", backend.text)
+	}
+	// Copy stores the span; paste splices it at the caret and parks after.
+	backend.SetSelection(0, 2)
+	if !v.CopySelectionToClipboard() {
+		t.Fatal("copy must run")
+	}
+	backend.SetCursorPos(4)
+	if !v.PasteFromClipboard() {
+		t.Fatal("paste must run")
+	}
+	if backend.text != "ab cabd" {
+		t.Fatalf("paste must splice at the caret: %q", backend.text)
+	}
+	if got := backend.GetCursorPos(); got != 6 {
+		t.Fatalf("paste must park after the insert: %d", got)
+	}
+	// Reversed selections normalize; cut removes with caret collapse.
+	backend.SetText("ab cd")
+	backend.SetSelection(2, 0)
+	if !v.CutSelectionToClipboard() {
+		t.Fatal("cut must run")
+	}
+	if backend.text != " cd" {
+		t.Fatalf("cut must remove the span: %q", backend.text)
+	}
+	// Menu-driven chain: copy, cut, paste.
+	m := NewWindow()
+	mb := &textBackend{text: "ab cd"}
+	m.AddDocument(editor.NewDocument(1, "t.txt", mb))
+	mmenu := m.AddEditMenu(&MenuBar{})
+	mb.SetSelection(0, 2)
+	if !mmenu.Invoke("Copy Selection") {
+		t.Fatal("menu Copy Selection must run")
+	}
+	mb.SetCursorPos(4)
+	if !mmenu.Invoke("Paste from Clipboard") {
+		t.Fatal("menu Paste from Clipboard must run")
+	}
+	if mb.text != "ab cabd" {
+		t.Fatalf("menu paste must splice at the caret: %q", mb.text)
+	}
+	mb.SetSelection(0, 2)
+	if !mmenu.Invoke("Cut Selection") {
+		t.Fatal("menu Cut Selection must run")
+	}
+	if mb.text != " cabd" {
+		t.Fatalf("menu cut must remove the span: %q", mb.text)
 	}
 }
 
@@ -506,6 +620,353 @@ func TestProperSentenceCaseOperationsActiveDocument(t *testing.T) {
 	}
 	if got := wb.GetText(); got != "Hello world" {
 		t.Fatalf("menu sentence text wrong: %q", got)
+	}
+}
+
+func TestInvertRandomCaseOperationsActiveDocument(t *testing.T) {
+	// Nil window, empty window, and backend-less doc change nothing.
+	var nilWindow *Window
+	if nilWindow.ConvertCaseInvertActiveDocument() {
+		t.Fatal("nil window must convert nothing")
+	}
+	if nilWindow.ConvertCaseRandomActiveDocument() {
+		t.Fatal("nil window must convert nothing")
+	}
+	w := NewWindow()
+	if w.ConvertCaseInvertActiveDocument() {
+		t.Fatal("empty window must convert nothing")
+	}
+	if w.ConvertCaseRandomActiveDocument() {
+		t.Fatal("empty window must convert nothing")
+	}
+	w.AddDocument(editor.NewDocument(1, "bare.txt", nil))
+	if w.ConvertCaseInvertActiveDocument() {
+		t.Fatal("backend-less doc must convert nothing")
+	}
+	if w.ConvertCaseRandomActiveDocument() {
+		t.Fatal("backend-less doc must convert nothing")
+	}
+	// Live buffer inverts case with a refreshed summary.
+	v := NewWindow()
+	backend := &textBackend{text: "hELLO wORLD"}
+	v.AddDocument(editor.NewDocument(2, "i.txt", backend))
+	if !v.ConvertCaseInvertActiveDocument() {
+		t.Fatal("invert conversion must report a conversion")
+	}
+	if got := backend.GetText(); got != "Hello World" {
+		t.Fatalf("invert text wrong: %q", got)
+	}
+	if got := v.statusBar.SummaryText(); got != "Words 2, Chars 11" {
+		t.Fatalf("summary must follow the conversion: %q", got)
+	}
+	// Random case keeps the letters, only the case varies.
+	u := NewWindow()
+	ublank := &textBackend{text: "hELLO wORLD"}
+	u.AddDocument(editor.NewDocument(3, "r.txt", ublank))
+	if !u.ConvertCaseRandomActiveDocument() {
+		t.Fatal("random conversion must report a conversion")
+	}
+	if got := strings.ToLower(ublank.GetText()); got != "hello world" {
+		t.Fatalf("random text must preserve letters: %q", got)
+	}
+	if got := u.statusBar.SummaryText(); got != "Words 2, Chars 11" {
+		t.Fatalf("summary must follow the conversion: %q", got)
+	}
+	// Menu-driven ops rewrite through the same ops.
+	w2 := NewWindow()
+	wb := &textBackend{text: "hELLO wORLD"}
+	w2.AddDocument(editor.NewDocument(4, "w.txt", wb))
+	menu := w2.AddEditMenu(&MenuBar{})
+	if !menu.Invoke("Convert to iNVERT Case") {
+		t.Fatal("menu invert conversion must run")
+	}
+	if got := wb.GetText(); got != "Hello World" {
+		t.Fatalf("menu invert text wrong: %q", got)
+	}
+	if !menu.Invoke("Convert to ranDoM Case") {
+		t.Fatal("menu random conversion must run")
+	}
+	if got := strings.ToLower(wb.GetText()); got != "hello world" {
+		t.Fatalf("menu random text must preserve letters: %q", got)
+	}
+}
+
+func TestIndentOutdentOperationsActiveDocument(t *testing.T) {
+	// Nil window, empty window, and backend-less doc change nothing.
+	var nilWindow *Window
+	if nilWindow.IndentActiveDocument() {
+		t.Fatal("nil window must indent nothing")
+	}
+	if nilWindow.OutdentActiveDocument() {
+		t.Fatal("nil window must outdent nothing")
+	}
+	w := NewWindow()
+	if w.IndentActiveDocument() {
+		t.Fatal("empty window must indent nothing")
+	}
+	if w.OutdentActiveDocument() {
+		t.Fatal("empty window must outdent nothing")
+	}
+	w.AddDocument(editor.NewDocument(1, "bare.txt", nil))
+	if w.IndentActiveDocument() {
+		t.Fatal("backend-less doc must indent nothing")
+	}
+	if w.OutdentActiveDocument() {
+		t.Fatal("backend-less doc must outdent nothing")
+	}
+	// Live buffer indents with a refreshed summary.
+	v := NewWindow()
+	backend := &textBackend{text: "a\nb"}
+	v.AddDocument(editor.NewDocument(2, "d.txt", backend))
+	if !v.IndentActiveDocument() {
+		t.Fatal("indent must report an indent")
+	}
+	if got := backend.GetText(); got != "\ta\n\tb" {
+		t.Fatalf("indent text wrong: %q", got)
+	}
+	if got := v.statusBar.SummaryText(); got != "Words 2, Chars 5" {
+		t.Fatalf("summary must follow the indent: %q", got)
+	}
+	// Outdent restores the buffer with a refreshed summary.
+	if !v.OutdentActiveDocument() {
+		t.Fatal("outdent must report an outdent")
+	}
+	if got := backend.GetText(); got != "a\nb" {
+		t.Fatalf("outdent text wrong: %q", got)
+	}
+	if got := v.statusBar.SummaryText(); got != "Words 2, Chars 3" {
+		t.Fatalf("summary must follow the outdent: %q", got)
+	}
+	// Menu-driven ops rewrite through the same ops.
+	w2 := NewWindow()
+	wb := &textBackend{text: "a\nb"}
+	w2.AddDocument(editor.NewDocument(3, "w.txt", wb))
+	menu := w2.AddEditMenu(&MenuBar{})
+	if !menu.Invoke("Indent Lines") {
+		t.Fatal("menu indent must run")
+	}
+	if got := wb.GetText(); got != "\ta\n\tb" {
+		t.Fatalf("menu indent text wrong: %q", got)
+	}
+	if !menu.Invoke("Outdent Lines") {
+		t.Fatal("menu outdent must run")
+	}
+	if got := wb.GetText(); got != "a\nb" {
+		t.Fatalf("menu outdent text wrong: %q", got)
+	}
+}
+
+func TestCommentUncommentOperationsActiveDocument(t *testing.T) {
+	// Nil window, empty window, and backend-less doc change nothing.
+	var nilWindow *Window
+	if nilWindow.CommentActiveDocument() {
+		t.Fatal("nil window must comment nothing")
+	}
+	if nilWindow.UncommentActiveDocument() {
+		t.Fatal("nil window must uncomment nothing")
+	}
+	w := NewWindow()
+	if w.CommentActiveDocument() {
+		t.Fatal("empty window must comment nothing")
+	}
+	if w.UncommentActiveDocument() {
+		t.Fatal("empty window must uncomment nothing")
+	}
+	w.AddDocument(editor.NewDocument(1, "bare.txt", nil))
+	if w.CommentActiveDocument() {
+		t.Fatal("backend-less doc must comment nothing")
+	}
+	if w.UncommentActiveDocument() {
+		t.Fatal("backend-less doc must uncomment nothing")
+	}
+	// Unknown filetypes and untitled buffers have no comment syntax.
+	u := NewWindow()
+	ubackend := &textBackend{text: "a"}
+	u.AddDocument(editor.NewDocument(2, "u.txt", ubackend))
+	if u.CommentActiveDocument() {
+		t.Fatal("unknown filetype must comment nothing")
+	}
+	if u.UncommentActiveDocument() {
+		t.Fatal("unknown filetype must uncomment nothing")
+	}
+	if got := ubackend.GetText(); got != "a" {
+		t.Fatalf("unknown filetype must leave text untouched: %q", got)
+	}
+	n := NewWindow()
+	nbackend := &textBackend{text: "a"}
+	n.AddDocument(editor.NewDocument(3, "", nbackend))
+	if n.CommentActiveDocument() {
+		t.Fatal("untitled doc must comment nothing")
+	}
+	// Live Go buffer comments with a refreshed summary.
+	v := NewWindow()
+	backend := &textBackend{text: "a\nb"}
+	v.AddDocument(editor.NewDocument(4, "c.go", backend))
+	if !v.CommentActiveDocument() {
+		t.Fatal("comment must report a comment")
+	}
+	if got := backend.GetText(); got != "// a\n// b" {
+		t.Fatalf("comment text wrong: %q", got)
+	}
+	if got := v.statusBar.SummaryText(); got != "Words 4, Chars 9" {
+		t.Fatalf("summary must follow the comment: %q", got)
+	}
+	// Uncomment restores the buffer with a refreshed summary.
+	if !v.UncommentActiveDocument() {
+		t.Fatal("uncomment must report an uncomment")
+	}
+	if got := backend.GetText(); got != "a\nb" {
+		t.Fatalf("uncomment text wrong: %q", got)
+	}
+	if got := v.statusBar.SummaryText(); got != "Words 2, Chars 3" {
+		t.Fatalf("summary must follow the uncomment: %q", got)
+	}
+	// Python buffers use the hash prefix.
+	p := NewWindow()
+	pbackend := &textBackend{text: "x = 1"}
+	p.AddDocument(editor.NewDocument(5, "s.py", pbackend))
+	if !p.CommentActiveDocument() {
+		t.Fatal("python comment must report a comment")
+	}
+	if got := pbackend.GetText(); got != "# x = 1" {
+		t.Fatalf("python comment text wrong: %q", got)
+	}
+	// Menu-driven ops rewrite through the same ops.
+	w2 := NewWindow()
+	wb := &textBackend{text: "a"}
+	w2.AddDocument(editor.NewDocument(6, "m.go", wb))
+	menu := w2.AddEditMenu(&MenuBar{})
+	if !menu.Invoke("Comment Lines") {
+		t.Fatal("menu comment must run")
+	}
+	if got := wb.GetText(); got != "// a" {
+		t.Fatalf("menu comment text wrong: %q", got)
+	}
+	if !menu.Invoke("Uncomment Lines") {
+		t.Fatal("menu uncomment must run")
+	}
+	if got := wb.GetText(); got != "a" {
+		t.Fatalf("menu uncomment text wrong: %q", got)
+	}
+}
+
+func TestClipboardPathCopiesAndPasteSpecial(t *testing.T) {
+	// Nil window, empty window: nothing to copy or paste, probe misses.
+	var nilWindow *Window
+	if nilWindow.CopyFullPathActiveDocument() {
+		t.Fatal("nil window must copy nothing")
+	}
+	if nilWindow.CopyFilenameActiveDocument() {
+		t.Fatal("nil window must copy nothing")
+	}
+	if nilWindow.CopyDirectoryPathActiveDocument() {
+		t.Fatal("nil window must copy nothing")
+	}
+	if nilWindow.PasteSpecialActiveDocument() {
+		t.Fatal("nil window must paste nothing")
+	}
+	if text, ok := nilWindow.ClipboardText(); ok || text != "" {
+		t.Fatal("nil window probe must miss")
+	}
+	w := NewWindow()
+	if w.CopyFullPathActiveDocument() {
+		t.Fatal("empty window must copy nothing")
+	}
+	if w.PasteSpecialActiveDocument() {
+		t.Fatal("empty window must paste nothing")
+	}
+	if text, ok := w.ClipboardText(); ok || text != "" {
+		t.Fatal("untouched clipboard probe must miss")
+	}
+	// Untitled buffers copy nothing and preserve a prior clipboard.
+	u := NewWindow()
+	u.AddDocument(editor.NewDocument(1, "/docs/n.go", nil))
+	if !u.CopyFullPathActiveDocument() {
+		t.Fatal("backend-less doc with a path must copy")
+	}
+	n := NewWindow()
+	nbackend := &textBackend{text: "a"}
+	n.AddDocument(editor.NewDocument(2, "", nbackend))
+	if n.CopyFullPathActiveDocument() {
+		t.Fatal("untitled doc must copy nothing")
+	}
+	if text, ok := u.ClipboardText(); !ok || text != "/docs/n.go" {
+		t.Fatalf("probe must return the copied path: %q, %v", text, ok)
+	}
+	// Filename and directory splits follow filepath semantics.
+	f := NewWindow()
+	f.AddDocument(editor.NewDocument(3, "/docs/notes.go", &textBackend{text: "x"}))
+	if !f.CopyFilenameActiveDocument() {
+		t.Fatal("filename copy must report a copy")
+	}
+	if text, ok := f.ClipboardText(); !ok || text != "notes.go" {
+		t.Fatalf("filename wrong: %q, %v", text, ok)
+	}
+	if !f.CopyDirectoryPathActiveDocument() {
+		t.Fatal("directory copy must report a copy")
+	}
+	if text, ok := f.ClipboardText(); !ok || text != filepath.Dir("/docs/notes.go") {
+		t.Fatalf("directory wrong: %q, %v", text, ok)
+	}
+	// Empty clipboard pastes nothing and changes nothing.
+	e := NewWindow()
+	ebackend := &textBackend{text: "ab"}
+	e.AddDocument(editor.NewDocument(4, "e.go", ebackend))
+	if e.PasteSpecialActiveDocument() {
+		t.Fatal("empty clipboard must paste nothing")
+	}
+	if got := ebackend.GetText(); got != "ab" {
+		t.Fatalf("empty paste must leave text untouched: %q", got)
+	}
+	// Non-Base64 clipboard fails closed with text and clipboard intact.
+	b := NewWindow()
+	bbackend := &textBackend{text: "ab"}
+	b.AddDocument(editor.NewDocument(5, "/docs/notes.go", bbackend))
+	if !b.CopyFullPathActiveDocument() {
+		t.Fatal("path copy must report a copy")
+	}
+	if b.PasteSpecialActiveDocument() {
+		t.Fatal("non-Base64 clipboard must paste nothing")
+	}
+	if got := bbackend.GetText(); got != "ab" {
+		t.Fatalf("failed paste must leave text untouched: %q", got)
+	}
+	if text, ok := b.ClipboardText(); !ok || text != "/docs/notes.go" {
+		t.Fatalf("failed paste must preserve the clipboard: %q, %v", text, ok)
+	}
+	// Valid Base64 clipboard splices at the caret, parking after it.
+	v := NewWindow()
+	backend := &textBackend{text: "ab"}
+	v.AddDocument(editor.NewDocument(6, "aGk=", backend))
+	if !v.CopyFullPathActiveDocument() {
+		t.Fatal("path copy must report a copy")
+	}
+	backend.SetCursorPos(1)
+	if !v.PasteSpecialActiveDocument() {
+		t.Fatal("valid paste must report a paste")
+	}
+	if got := backend.GetText(); got != "ahib" {
+		t.Fatalf("paste text wrong: %q", got)
+	}
+	if got := backend.GetCursorPos(); got != 3 {
+		t.Fatalf("caret must park after the insert: %d", got)
+	}
+	if got := v.statusBar.SummaryText(); got != "Words 1, Chars 4" {
+		t.Fatalf("summary must follow the paste: %q", got)
+	}
+	// Menu-driven copy then paste runs through the same ops.
+	w2 := NewWindow()
+	wb := &textBackend{text: "ab"}
+	w2.AddDocument(editor.NewDocument(7, "aGk=", wb))
+	menu := w2.AddEditMenu(&MenuBar{})
+	if !menu.Invoke("Copy Full Path") {
+		t.Fatal("menu copy must run")
+	}
+	if !menu.Invoke("Paste Special (Base64)") {
+		t.Fatal("menu paste must run")
+	}
+	if got := wb.GetText(); got != "hiab" {
+		t.Fatalf("menu paste text wrong: %q", got)
 	}
 }
 

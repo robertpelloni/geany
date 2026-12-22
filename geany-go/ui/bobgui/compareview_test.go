@@ -1,6 +1,8 @@
 package bobgui
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/geany/geany-go/editor"
@@ -104,5 +106,129 @@ func TestCompareViewOps(t *testing.T) {
 	}
 	if _, ok := w.CurrentCompareDifference(); ok {
 		t.Fatal("hidden view must hold no cursor")
+	}
+}
+
+func TestRenderCompareRows(t *testing.T) {
+	// Nil and closed views render nothing.
+	var nilWindow *Window
+	if nilWindow.RenderCompareRows() != nil {
+		t.Fatal("nil window must render no rows")
+	}
+	empty := NewWindow()
+	if empty.RenderCompareRows() != nil {
+		t.Fatal("closed view must render no rows")
+	}
+	// Identical buffers render one unflagged same row.
+	same := NewWindow()
+	same.AddDocument(editor.NewDocument(1, "a.txt", &textBackend{text: "a"}))
+	same.AddDocument(editor.NewDocument(2, "b.txt", &textBackend{text: "a"}))
+	if _, ok := same.ShowCompareDocuments(); !ok {
+		t.Fatal("identical Show must run")
+	}
+	if rows := same.RenderCompareRows(); len(rows) != 1 || rows[0] != (CompareRenderRow{Left: "a", Right: "a"}) {
+		t.Fatalf("identical render must carry both cells unflagged: %+v", rows)
+	}
+	// Differing buffers project left/right cells with the cursor flagged.
+	w := NewWindow()
+	w.AddDocument(editor.NewDocument(1, "a.txt", &textBackend{text: "a\nb"}))
+	w.AddDocument(editor.NewDocument(2, "b.txt", &textBackend{text: "a\nx"}))
+	if _, ok := w.ShowCompareDocuments(); !ok {
+		t.Fatal("differing Show must run")
+	}
+	rows := w.RenderCompareRows()
+	if len(rows) != 3 {
+		t.Fatalf("differing render must project 3 rows: %+v", rows)
+	}
+	if rows[0] != (CompareRenderRow{Left: "a", Right: "a"}) {
+		t.Fatalf("same row must fill both cells: %+v", rows[0])
+	}
+	if rows[1] != (CompareRenderRow{Left: "b", Changed: true, Current: true}) {
+		t.Fatalf("cursor row must flag changed + current: %+v", rows[1])
+	}
+	if rows[2] != (CompareRenderRow{Right: "x", Changed: true}) {
+		t.Fatalf("add row must fill right only: %+v", rows[2])
+	}
+	// Cursor moves re-flag with no refresh call; output is isolated.
+	if !w.NextCompareDifference() {
+		t.Fatal("Next must step to the second change")
+	}
+	if rows := w.RenderCompareRows(); rows[1].Current || !rows[2].Current {
+		t.Fatalf("cursor flag must follow the view: %+v", rows)
+	}
+	rows[2].Right = "mutated"
+	if w.RenderCompareRows()[2].Right != "x" {
+		t.Fatal("render must survive caller mutation")
+	}
+}
+
+func TestCompareViewRefreshOnClose(t *testing.T) {
+	// Closing with no open view changes nothing.
+	q := NewWindow()
+	q.AddDocument(editor.NewDocument(1, "a.txt", &textBackend{text: "a"}))
+	q.AddDocument(editor.NewDocument(2, "b.txt", &textBackend{text: "a\nb"}))
+	q.CloseActiveDocument()
+	if q.IsCompareVisible() || q.RenderCompareRows() != nil {
+		t.Fatal("close with no open view must stay closed")
+	}
+	// An open view re-diffs when the active doc closes.
+	w := NewWindow()
+	w.AddDocument(editor.NewDocument(1, "a.txt", &textBackend{text: "a"}))
+	w.AddDocument(editor.NewDocument(2, "b.txt", &textBackend{text: "a\nb"}))
+	w.AddDocument(editor.NewDocument(3, "c.txt", &textBackend{text: "a\nc"}))
+	if _, ok := w.ShowCompareDocuments(); !ok {
+		t.Fatal("Show must run on three docs")
+	}
+	w.CloseActiveDocument()
+	if !w.IsCompareVisible() {
+		t.Fatal("close must re-diff while two docs remain")
+	}
+	rows := w.RenderCompareRows()
+	if len(rows) != 3 || rows[0] != (CompareRenderRow{Left: "a", Right: "a"}) ||
+		rows[1] != (CompareRenderRow{Left: "b", Changed: true, Current: true}) ||
+		rows[2] != (CompareRenderRow{Right: "c", Changed: true}) {
+		t.Fatalf("re-diff must show B vs C parked on Del b: %+v", rows)
+	}
+	// A backend-less survivor hides the view instead of stale rows.
+	h := NewWindow()
+	h.AddDocument(editor.NewDocument(1, "a.txt", &textBackend{text: "a"}))
+	h.AddDocument(editor.NewDocument(2, "b.txt", &textBackend{text: "a\nb"}))
+	h.AddDocument(editor.NewDocument(3, "d.txt", nil))
+	if _, ok := h.ShowCompareDocuments(); !ok {
+		t.Fatal("Show must run against the backed pair")
+	}
+	h.CloseActiveDocument()
+	if h.IsCompareVisible() || h.RenderCompareRows() != nil {
+		t.Fatal("backend-less re-diff must hide the view")
+	}
+	// Closing to one document hides the view.
+	w.CloseAllDocuments()
+	if w.IsCompareVisible() || w.RenderCompareRows() != nil {
+		t.Fatal("close-all must hide the view")
+	}
+	// Reload re-diffs the open view against fresh disk content.
+	root := t.TempDir()
+	f1 := filepath.Join(root, "r1.txt")
+	f2 := filepath.Join(root, "r2.txt")
+	os.WriteFile(f1, []byte("a"), 0o644)
+	os.WriteFile(f2, []byte("a\nb"), 0o644)
+	v := NewWindow()
+	if _, err := v.OpenDecodedFile(1, f1, &textBackend{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.OpenDecodedFile(2, f2, &textBackend{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := v.ShowCompareDocuments(); !ok {
+		t.Fatal("Show must run on two files")
+	}
+	os.WriteFile(f1, []byte("a\nx"), 0o644)
+	if !v.ReloadActiveDocument() {
+		t.Fatal("Reload must run")
+	}
+	rows = v.RenderCompareRows()
+	if len(rows) != 3 || rows[1] != (CompareRenderRow{Left: "x", Changed: true, Current: true}) ||
+		rows[2] != (CompareRenderRow{Right: "b", Changed: true}) {
+		t.Fatalf("reload must re-diff parked on Del x: %+v", rows)
 	}
 }
