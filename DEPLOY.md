@@ -83,11 +83,15 @@ find-in-files=Ctrl+Alt+F
 goto-line=
 ```
 
-Key inventory (action ID → command): `find-next`, `find-prev`,
+Key inventory (action ID → command): `find-next`, `find-prev`, `find-next-selected`, `find-prev-selected`,
 `find-dialog`, `replace-dialog`, `find-in-files`, `mark-all`,
-`goto-line`, `save`, `save-copy-as`, `compare-documents`,
-`toggle-bookmark`, `next-bookmark`, `prev-bookmark`, `clear-bookmarks`, `save-all`, `save-as`, `close`,
-`close-all`, `reload`, `replace-all`, `hide-lines`, `show-all-lines`. Delete the section to restore
+`goto-line`, `goto-matching-brace`, `save`, `save-copy-as`, `compare-documents`,
+`toggle-bookmark`, `next-bookmark`, `prev-bookmark`, `clear-bookmarks`, `remove-bookmarked-lines`,
+`copy-bookmarked-lines`, `cut-bookmarked-lines`, `paste-bookmarked-lines`, `toggle-document-map`, `show-whitespace`, `show-end-of-line`, `show-indent-guide`, `show-line-numbers`, `toggle-word-wrap`, `zoom-in`, `zoom-out`, `restore-zoom`, `toggle-full-screen`, `always-on-top`, `save-all`, `save-as`, `close`,
+`close-all`, `reload`, `replace-all`, `hide-lines`, `show-all-lines`, `start-macro-recording`,
+`stop-macro-recording`, `play-macro`, `inverse-bookmark`, `compare-next-change`,
+`compare-prev-change`, `synchronize-scrolling`, `next-tab`,
+`previous-tab`. Delete the section to restore
 shipped defaults via `ResetAll`.
 
 Key inventory (item ID → control): `line-sort`, `line-duplicate`,

@@ -149,21 +149,22 @@ func TestSearchMenuItems(t *testing.T) {
 	}
 	// The menu holds the four dialog-backed actions, Go to Matching
 	// Brace, the two select-and-find actions, plus the nine bookmark
-	// actions, Find in Files, and Compare Documents in order; on an
-	// empty window they all run and safely do nothing.
+	// actions, Find in Files, Compare Documents, and Next/Previous
+	// Difference in order; on an empty window they all run and
+	// safely do nothing.
 	menu := w.AddSearchMenu(&MenuBar{})
 	if menu == nil {
 		t.Fatal("menu must be created")
 	}
 	items := menu.Items()
-	if len(items) != 18 || items[0].Title != "Find Next" || items[1].Title != "Find Previous" || items[2].Title != "Replace All" || items[3].Title != "Mark All" || items[4].Title != "Go to Matching Brace" || items[5].Title != "Select and Find Next" || items[6].Title != "Select and Find Previous" || items[7].Title != "Toggle Bookmark" || items[8].Title != "Next Bookmark" || items[9].Title != "Previous Bookmark" || items[10].Title != "Clear All Bookmarks" || items[11].Title != "Remove Bookmarked Lines" || items[12].Title != "Copy Bookmarked Lines" || items[13].Title != "Cut Bookmarked Lines" || items[14].Title != "Paste Bookmarked Lines" || items[15].Title != "Inverse Bookmark" || items[16].Title != "Find in Files" || items[17].Title != "Compare Documents" {
-		t.Fatalf("Search menu must hold Find Next, Find Previous, Replace All, Mark All, Go to Matching Brace, Select and Find Next/Previous, Toggle Bookmark, Next Bookmark, Previous Bookmark, Clear All Bookmarks, Remove Bookmarked Lines, Copy Bookmarked Lines, Cut Bookmarked Lines, Paste Bookmarked Lines, Inverse Bookmark, Find in Files, Compare Documents: %+v", items)
+	if len(items) != 20 || items[0].Title != "Find Next" || items[1].Title != "Find Previous" || items[2].Title != "Replace All" || items[3].Title != "Mark All" || items[4].Title != "Go to Matching Brace" || items[5].Title != "Select and Find Next" || items[6].Title != "Select and Find Previous" || items[7].Title != "Toggle Bookmark" || items[8].Title != "Next Bookmark" || items[9].Title != "Previous Bookmark" || items[10].Title != "Clear All Bookmarks" || items[11].Title != "Remove Bookmarked Lines" || items[12].Title != "Copy Bookmarked Lines" || items[13].Title != "Cut Bookmarked Lines" || items[14].Title != "Paste Bookmarked Lines" || items[15].Title != "Inverse Bookmark" || items[16].Title != "Find in Files" || items[17].Title != "Compare Documents" || items[18].Title != "Next Difference" || items[19].Title != "Previous Difference" {
+		t.Fatalf("Search menu must hold Find Next, Find Previous, Replace All, Mark All, Go to Matching Brace, Select and Find Next/Previous, Toggle Bookmark, Next Bookmark, Previous Bookmark, Clear All Bookmarks, Remove Bookmarked Lines, Copy Bookmarked Lines, Cut Bookmarked Lines, Paste Bookmarked Lines, Inverse Bookmark, Find in Files, Compare Documents, Next Difference, Previous Difference: %+v", items)
 	}
 	// Search items surface their mapper shortcuts; unbound replace-all, clear-bookmarks, remove-bookmarked-lines, copy/cut/paste-bookmarked-lines, and inverse-bookmark show none, while select-and-find and find-in-files show their shipped keys.
-	if items[0].Shortcut != "F3" || items[1].Shortcut != "SHIFT+F3" || items[2].Shortcut != "" || items[3].Shortcut != "CTRL+M" || items[4].Shortcut != "CTRL+B" || items[5].Shortcut != "CTRL+F3" || items[6].Shortcut != "CTRL+SHIFT+F3" || items[7].Shortcut != "CTRL+F2" || items[8].Shortcut != "F2" || items[9].Shortcut != "SHIFT+F2" || items[10].Shortcut != "" || items[11].Shortcut != "" || items[12].Shortcut != "" || items[13].Shortcut != "" || items[14].Shortcut != "" || items[15].Shortcut != "" || items[16].Shortcut != "CTRL+SHIFT+F" || items[17].Shortcut != "ALT+D" {
+	if items[0].Shortcut != "F3" || items[1].Shortcut != "SHIFT+F3" || items[2].Shortcut != "" || items[3].Shortcut != "CTRL+M" || items[4].Shortcut != "CTRL+B" || items[5].Shortcut != "CTRL+F3" || items[6].Shortcut != "CTRL+SHIFT+F3" || items[7].Shortcut != "CTRL+F2" || items[8].Shortcut != "F2" || items[9].Shortcut != "SHIFT+F2" || items[10].Shortcut != "" || items[11].Shortcut != "" || items[12].Shortcut != "" || items[13].Shortcut != "" || items[14].Shortcut != "" || items[15].Shortcut != "" || items[16].Shortcut != "CTRL+SHIFT+F" || items[17].Shortcut != "ALT+D" || items[18].Shortcut != "" || items[19].Shortcut != "" {
 		t.Fatalf("Search items must show live shortcuts: %+v", items)
 	}
-	for _, title := range []string{"Find Next", "Find Previous", "Replace All", "Mark All", "Go to Matching Brace", "Select and Find Next", "Select and Find Previous", "Toggle Bookmark", "Next Bookmark", "Previous Bookmark", "Clear All Bookmarks", "Remove Bookmarked Lines", "Copy Bookmarked Lines", "Cut Bookmarked Lines", "Paste Bookmarked Lines", "Inverse Bookmark", "Find in Files", "Compare Documents"} {
+	for _, title := range []string{"Find Next", "Find Previous", "Replace All", "Mark All", "Go to Matching Brace", "Select and Find Next", "Select and Find Previous", "Toggle Bookmark", "Next Bookmark", "Previous Bookmark", "Clear All Bookmarks", "Remove Bookmarked Lines", "Copy Bookmarked Lines", "Cut Bookmarked Lines", "Paste Bookmarked Lines", "Inverse Bookmark", "Find in Files", "Compare Documents", "Next Difference", "Previous Difference"} {
 		if !menu.Invoke(title) {
 			t.Fatalf("Invoke(%q) must run its action", title)
 		}
@@ -223,6 +224,21 @@ func TestSearchMenuItems(t *testing.T) {
 	}
 	if !cmenu.Invoke("Compare Documents") {
 		t.Fatal("menu Compare Documents must run")
+	}
+	if !cw.IsCompareVisible() {
+		t.Fatal("menu Compare Documents must open the view")
+	}
+	if !cmenu.Invoke("Next Difference") {
+		t.Fatal("menu Next Difference must run")
+	}
+	if cur, _ := cw.CurrentCompareDifference(); cur.Text != "x" {
+		t.Fatalf("menu Next must land on Add x: %+v", cur)
+	}
+	if !cmenu.Invoke("Previous Difference") {
+		t.Fatal("menu Previous Difference must run")
+	}
+	if cur, _ := cw.CurrentCompareDifference(); cur.Text != "b" {
+		t.Fatalf("menu Previous must return to Del b: %+v", cur)
 	}
 	rows, ok := cw.CompareActiveDocumentWithNext()
 	if !ok {

@@ -137,8 +137,9 @@ func (w *Window) FindPreviousSelectedFromDialog() bool {
 // Toggle Bookmark, Next Bookmark, Previous Bookmark, Clear All
 // Bookmarks, Remove Bookmarked Lines, Copy/Cut/Paste Bookmarked Lines,
 // Inverse Bookmark bound straight to the window ops, Find in
-// Files bound to the dialog-backed delegate, and Compare Documents
-// bound straight to the active-vs-next diff op. Every item reads
+// Files bound to the dialog-backed delegate, Compare Documents
+// bound straight to the active-vs-next diff op with Next/Previous
+// Difference stepping the view cursor over its changes. Every item reads
 // its
 // label from the window's
 // shared keybindings manager at build time, so remapping a shortcut
@@ -171,6 +172,8 @@ func (w *Window) AddSearchMenu(bar ui.MenuBar) *Menu {
 	inverse, _ := w.Keybindings().Shortcut("inverse-bookmark")
 	findInFiles, _ := w.Keybindings().Shortcut("find-in-files")
 	compare, _ := w.Keybindings().Shortcut("compare-documents")
+	nextDiff, _ := w.Keybindings().Shortcut("compare-next-change")
+	prevDiff, _ := w.Keybindings().Shortcut("compare-prev-change")
 	menu.AddItem("Find Next", findNext, func() { w.FindNextFromDialog() })
 	menu.AddItem("Find Previous", findPrev, func() { w.FindPreviousFromDialog() })
 	menu.AddItem("Replace All", replaceAll, func() { w.ReplaceAllFromDialog() })
@@ -188,6 +191,8 @@ func (w *Window) AddSearchMenu(bar ui.MenuBar) *Menu {
 	menu.AddItem("Paste Bookmarked Lines", pasteLines, func() { w.PasteBookmarkedLinesActiveDocument() })
 	menu.AddItem("Inverse Bookmark", inverse, func() { w.InverseBookmarksActiveDocument() })
 	menu.AddItem("Find in Files", findInFiles, func() { w.FindInFilesFromDialog() })
-	menu.AddItem("Compare Documents", compare, func() { w.CompareActiveDocumentWithNext() })
+	menu.AddItem("Compare Documents", compare, func() { w.ShowCompareDocuments() })
+	menu.AddItem("Next Difference", nextDiff, func() { w.NextCompareDifference() })
+	menu.AddItem("Previous Difference", prevDiff, func() { w.PreviousCompareDifference() })
 	return menu
 }
