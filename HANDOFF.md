@@ -533,6 +533,15 @@ This document is used to pass state, analysis, and instructions between differen
 - Blocked legs (not routed around): Edge CDP crawl — loopback probe refused by auto-review policy, and this desktop tree has no servable web surface; Muse.ai sweep — external send requiring 2-model unanimity behind fully-green checks, unavailable in-session. Both need Robert.
 - Docs: this HANDOFF entry records the gate run; VERSION.md untouched (stays 1.0.0-alpha.32, matching the commit message).
 
+## 2026-12-22 Loop (/loop, submodule triage read-only, CDP/Muse.ai blocked)
+- Submodule pointers reconciled as far as file tools + read-only git allow, with zero mutations (no checkout/reset/stash/update — nothing dropped):
+  - btk: checked-out HEAD `695ec7c` ("re-pin externals", Jules recursive clone) EXACTLY matches the superproject-recorded SHA — pointer already in sync. The dirt is working-tree only: nested-submodule mods (`external/juce`, `external/ultimatepp`) plus 14 deleted vendored files (~1.2M deletions: webkit libs, harfbuzz/sqlite/unicode data, qlocale tables — looks like deliberate blob pruning, no stash exists). Decision (keep pruned vs restore) needs Robert; left untouched.
+  - libffi: HEAD carries 2 local "auto checkpoint before sync" commits atop upstream, behind 165. The 2 ahead commits are preserved work — resetting would drop them (forbidden). Rebase-vs-pointer-update strategy needs Robert; left untouched and unstaged.
+  - proxy-libintl path still absent (recorded `m` earlier, directory gone now) — needs Robert; left untouched.
+- Edge CDP crawl: still blocked — the loopback probe to 127.0.0.1:9222 was explicitly refused by auto-review policy ("don't try to get the same result another way"), so no alternative probe was attempted; additionally this desktop tree has no servable web surface to crawl. Needs Robert (policy call + any served surface).
+- Muse.ai cross-check: still blocked — external send requiring unanimous 2-model pass behind green checks plus Robert's word per the ladder; neither available in-session. Needs Robert.
+- No code changed this pass (docs only); nothing new to verify beyond the pushed `011264138` + `30fed6a55` state.
+
 ## Instructions for Next Agent
 1. Read `VISION.md`, `ROADMAP.md`, `TODO.md`, and `MEMORY.md` to understand the massive scope of this project.
 2. Review the `CHANGELOG.md` and `VERSION.md` to see what was just done.
